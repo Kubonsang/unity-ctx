@@ -1540,6 +1540,67 @@ func TestAssetSetUnityNumericAmbiguityNeedsDeclaredType(t *testing.T) {
 	}
 }
 
+func TestAssetGetAndSetAddressListItemsAndInlineMembers(t *testing.T) {
+	asset := copyFixtureToTemp(t, filepath.Join(repoRoot(t), "testdata", "assets", "level_layout.asset"), "LevelLayout.asset")
+
+	gets := map[string]string{
+		"tags.1":              "OK field=tags.1 value=night\n",
+		"waypoints.1.z":       "OK field=waypoints.1.z value=2.5\n",
+		"waves.1.delay":       "OK field=waves.1.delay value=1.5\n",
+		"waves.0.spawn.count": "OK field=waves.0.spawn.count value=3\n",
+		"bounds.m_Extent.y":   "OK field=bounds.m_Extent.y value=2\n",
+	}
+	for field, want := range gets {
+		got := runCLI(t, "asset", "get", asset, "--field", field)
+		if got.exitCode != 0 || got.stdout != want {
+			t.Fatalf("get %s: exit=%d stdout=%q", field, got.exitCode, got.stdout)
+		}
+	}
+
+	writes := []struct{ field, value, want string }{
+		{"waves.0.spawn.count", "7", "field=waves.0.spawn.count old=3 new=7 type_hint=int"},
+		{"tags.0", "desert", "field=tags.0 old=forest new=desert type_hint=string"},
+		// waypoints.1 holds z: 2.5, so it cannot be a Vector3Int: x is a float.
+		{"waypoints.1.x", "-3.25", "field=waypoints.1.x old=4 new=-3.25 type_hint=float"},
+	}
+	for _, w := range writes {
+		got := runCLI(t, "asset", "set", asset, "--field", w.field, "--value", w.value, "--write")
+		want := "WRITE backup=" + asset + ".bak " + w.want + " changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+		if got.exitCode != 0 || got.stdout != want {
+			t.Fatalf("set %s: exit=%d stdout=%q stderr=%q", w.field, got.exitCode, got.stdout, got.stderr)
+		}
+	}
+
+	refused := runCLI(t, "asset", "set", asset, "--field", "waves.0.spawn.enemy.fileID", "--value", "5")
+	if refused.exitCode != 1 || refused.stdout != "ERROR REFERENCE_FIELD_NOT_SETTABLE field=waves.0.spawn.enemy.fileID reason=object_reference_member\n" {
+		t.Fatalf("reference member: exit=%d stdout=%q", refused.exitCode, refused.stdout)
+	}
+
+	data, err := os.ReadFile(asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"  - desert\n", "  - {x: -3.25, y: 0, z: 2.5}\n", "      count: 7\n", "      count: 5\n", "    delay: 2\n"} {
+		if !strings.Contains(string(data), line) {
+			t.Fatalf("written file missing %q:\n%s", line, data)
+		}
+	}
+}
+
+func TestSceneSetInfersFloatForTransformVectorMember(t *testing.T) {
+	scene := copyFixtureToTemp(t, filepath.Join(repoRoot(t), "testdata", "scenes", "unity6_sample_scene.unity"), "Sample.unity")
+
+	got := runCLI(t, "scene", "set", scene, "--id", "330585546", "--field", "m_LocalScale.y", "--value", "2.5")
+	if got.exitCode != 0 || !strings.HasPrefix(got.stdout, "DRY_RUN field=m_LocalScale.y old=1 new=2.5 type_hint=float changed=1 ") {
+		t.Fatalf("scale member: exit=%d stdout=%q", got.exitCode, got.stdout)
+	}
+
+	father := runCLI(t, "scene", "set", scene, "--id", "330585546", "--field", "m_Father.fileID", "--value", "0")
+	if father.exitCode != 1 || father.stdout != "ERROR REFERENCE_FIELD_NOT_SETTABLE field=m_Father.fileID reason=object_reference_member\n" {
+		t.Fatalf("m_Father.fileID: exit=%d stdout=%q", father.exitCode, father.stdout)
+	}
+}
+
 func TestSetAsFlagGating(t *testing.T) {
 	notSet := runCLI(t, "asset", "get", "testdata/assets/item_database.asset", "--field", "moveSpeed", "--as", "float")
 	if notSet.exitCode != 2 || notSet.stderr != "ERROR get does not accept --as\n" {

@@ -29,11 +29,27 @@ type ScalarSetResult struct {
 // value's type (or to the type the caller declared with `as`), and (when
 // rewrite is set) produce the candidate bytes.
 func planScalarSet(input []byte, target parser.Block, field, value, as string, rewrite bool) (ScalarSetResult, error) {
+	if target.ClassID == prefabInstanceClassID {
+		return ScalarSetResult{}, fmt.Errorf("UNSUPPORTED_TARGET_CLASS fileID=%d class=%d type=PrefabInstance reason=overrides_live_in_m_Modifications", target.FileID, target.ClassID)
+	}
+
 	oldValue, ok := document.ResolveField(target.Fields, field)
 	if !ok {
 		return ScalarSetResult{}, fmt.Errorf("FIELD_NOT_FOUND field=%s", field)
 	}
+	if kind := scalarKind(oldValue); kind == "map" || kind == "list" {
+		return ScalarSetResult{}, fmt.Errorf("FIELD_NOT_SCALAR field=%s field_type=%s", field, kind)
+	}
+	if isReferenceMember(target.Fields, field) {
+		// {fileID, guid, type} together name one object; rewriting one of
+		// them re-points the reference (or breaks it) instead of changing a
+		// value, and reference edits go through the graph-aware commands.
+		return ScalarSetResult{}, fmt.Errorf("REFERENCE_FIELD_NOT_SETTABLE field=%s reason=object_reference_member", field)
+	}
 
+	if _, isInt := oldValue.(int64); isInt && as == "" && impliedFloatMember(target, field) {
+		as = AsFloat
+	}
 	coerced, err := coerceScalar(oldValue, value, as)
 	if err != nil {
 		return ScalarSetResult{}, err
@@ -49,6 +65,9 @@ func planScalarSet(input []byte, target parser.Block, field, value, as string, r
 		if err != nil {
 			return ScalarSetResult{}, err
 		}
+		if err := verifyScalarRewrite(updated, target, field, coerced.verify); err != nil {
+			return ScalarSetResult{}, err
+		}
 	}
 
 	return ScalarSetResult{
@@ -60,6 +79,67 @@ func planScalarSet(input []byte, target parser.Block, field, value, as string, r
 		VerifyValue: coerced.verify,
 		UpdatedData: updated,
 	}, nil
+}
+
+// impliedFloatMember reports whether an integer-looking member of an inline
+// vector or color is a float by Unity's type system, so it can be set to a
+// fraction without --as float. Unity writes 1.0 as 1, but these have no
+// integer form:
+//
+//   - {r, g, b, a} is a Color (a Color32 serializes as one packed rgba int);
+//   - {x, y, z, w} is a Vector4 or Quaternion (there is no Vector4Int);
+//   - a member beside a non-integer sibling cannot be in a Vector2Int/3Int;
+//   - every vector of a Transform (4) or RectTransform (224) is a float vector.
+//
+// A plain {x, y} or {x, y, z} of all-integer members elsewhere stays
+// ambiguous (it may be a Vector2Int/Vector3Int) and still needs --as.
+func impliedFloatMember(target parser.Block, field string) bool {
+	dot := strings.LastIndex(field, ".")
+	if dot == -1 {
+		return false
+	}
+	parent, ok := document.ResolveField(target.Fields, field[:dot])
+	if !ok {
+		return false
+	}
+	members, ok := parent.(map[string]any)
+	if !ok || len(members) < 2 || len(members) > 4 {
+		return false
+	}
+
+	hasFraction := false
+	for _, member := range members {
+		switch member.(type) {
+		case int64:
+		case float64:
+			hasFraction = true
+		default:
+			return false
+		}
+	}
+	if hasFraction {
+		return true
+	}
+
+	switch {
+	case hasExactKeys(members, "r", "g", "b", "a"), hasExactKeys(members, "x", "y", "z", "w"):
+		return true
+	case target.ClassID == 4 || target.ClassID == 224:
+		return hasExactKeys(members, "x", "y", "z") || hasExactKeys(members, "x", "y")
+	}
+	return false
+}
+
+func hasExactKeys(members map[string]any, keys ...string) bool {
+	if len(members) != len(keys) {
+		return false
+	}
+	for _, key := range keys {
+		if _, ok := members[key]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // Declared value types accepted by set's --as flag.
@@ -141,7 +221,7 @@ func coerceScalar(oldValue any, raw, as string) (coercedScalar, error) {
 			// The current value only looks non-string; it is replaced as text.
 			return coercedScalar{rendered: renderStringScalar(raw), typeHint: AsString, changed: formatValue(typed) != raw, verify: raw}, nil
 		default:
-			return coercedScalar{}, fmt.Errorf("FIELD_NOT_SCALAR field_type=%T", oldValue)
+			return coercedScalar{}, fmt.Errorf("FIELD_NOT_SCALAR field_type=%s", scalarKind(oldValue))
 		}
 	case AsInt, "":
 	default:
@@ -181,7 +261,7 @@ func coerceScalar(oldValue any, raw, as string) (coercedScalar, error) {
 		}
 		return coercedScalar{rendered: renderStringScalar(raw), typeHint: AsString, changed: typed != raw, verify: raw}, nil
 	default:
-		return coercedScalar{}, fmt.Errorf("FIELD_NOT_SCALAR field_type=%T", oldValue)
+		return coercedScalar{}, fmt.Errorf("FIELD_NOT_SCALAR field_type=%s", scalarKind(oldValue))
 	}
 }
 
@@ -210,58 +290,65 @@ func scalarKind(value any) string {
 		return "bool"
 	case string:
 		return "string"
+	case map[string]any:
+		return "map"
+	case []any:
+		return "list"
 	}
 	return fmt.Sprintf("%T", value)
 }
 
 func rewriteScalarField(input []byte, block parser.Block, fieldPath, rendered string) ([]byte, error) {
 	lines := splitPreservedLines(input)
-	lineIndex, err := findFieldLine(lines, block, fieldPath)
+	loc, err := locateField(lines, block, fieldPath)
 	if err != nil {
 		return nil, err
 	}
 
-	line := lines[lineIndex].content
-	colon := strings.Index(line, ":")
-	if colon == -1 {
-		return nil, fmt.Errorf("FIELD_NOT_REWRITABLE field=%s", fieldPath)
+	line := lines[loc.line].content
+	if loc.inFlow() {
+		// Only the member's token changes: `{x: 0, y: 1.5, z: 0}` keeps its
+		// braces, separators and other members byte for byte.
+		lines[loc.line].content = line[:loc.valueStart] + rendered + line[loc.valueEnd:]
+		return joinLines(lines), nil
 	}
 
 	// A scalar Unity wrapped across lines must be replaced as a whole: leaving
 	// its continuation lines behind would silently splice them onto the new
 	// value (or leave a dangling closing quote).
-	end := scalarContinuationEnd(lines, lineIndex)
-	lines[lineIndex].content = rewriteLineScalar(line, colon, rendered)
-	if end > lineIndex+1 {
-		lines[lineIndex].ending = lines[end-1].ending
-		lines = append(lines[:lineIndex+1], lines[end:]...)
+	end := scalarContinuationEnd(lines, loc)
+	if loc.colon >= 0 {
+		lines[loc.line].content = rewriteLineScalar(line, loc.colon, rendered)
+	} else {
+		lines[loc.line].content = line[:loc.valueStart] + rendered
+	}
+	if end > loc.line+1 {
+		lines[loc.line].ending = lines[end-1].ending
+		lines = append(lines[:loc.line+1], lines[end:]...)
 	}
 	return joinLines(lines), nil
 }
 
 // scalarContinuationEnd returns the exclusive end of the lines that belong to
-// the inline scalar on lines[index] (index+1 when it is a single line). Only a
-// key that carries an inline value can have continuation lines; a bare `key:`
-// introduces nested content instead.
-func scalarContinuationEnd(lines []preservedLine, index int) int {
-	line := lines[index].content
-	colon := strings.Index(line, ":")
-	if colon == -1 || strings.TrimSpace(line[colon+1:]) == "" {
-		return index + 1
+// the block scalar at loc (loc.line+1 when it is a single line). Only a value
+// written inline can have continuation lines; a bare `key:` has none.
+func scalarContinuationEnd(lines []preservedLine, loc fieldLocation) int {
+	if loc.inFlow() || strings.TrimSpace(lines[loc.line].content[loc.valueStart:]) == "" {
+		return loc.line + 1
 	}
 	contents := make([]string, len(lines))
 	for i := range lines {
 		contents[i] = lines[i].content
 	}
-	end := parser.ContinuationEnd(contents, index+1, keyColumn(line))
-	if end < index+1 {
-		return index + 1
+	end := parser.ContinuationEnd(contents, loc.line+1, loc.ownerIndent)
+	if end < loc.line+1 {
+		return loc.line + 1
 	}
 	return end
 }
 
 // keyColumn is the column of the mapping key on a `key: value` or
-// `- key: value` line.
+// `- key: value` line (the item text's column on a `- value` line).
 func keyColumn(line string) int {
 	column := leadingSpaces(line)
 	if strings.HasPrefix(line[column:], "- ") {
@@ -275,18 +362,19 @@ func keyColumn(line string) int {
 
 func renderedScalarValue(input []byte, block parser.Block, fieldPath, fallback string) string {
 	lines := splitPreservedLines(input)
-	lineIndex, err := findFieldLine(lines, block, fieldPath)
+	loc, err := locateField(lines, block, fieldPath)
 	if err != nil {
 		return fallback
 	}
 
-	line := lines[lineIndex].content
-	colon := strings.Index(line, ":")
-	if colon == -1 || scalarContinuationEnd(lines, lineIndex) > lineIndex+1 {
+	line := lines[loc.line].content
+	if loc.inFlow() {
+		return line[loc.valueStart:loc.valueEnd]
+	}
+	if scalarContinuationEnd(lines, loc) > loc.line+1 {
 		return fallback
 	}
-
-	return strings.TrimSpace(line[colon+1:])
+	return strings.TrimSpace(line[loc.valueStart:])
 }
 
 func formatValue(value any) string {

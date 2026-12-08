@@ -125,7 +125,14 @@ unity-ctx scene inspect Stage01.unity --id 12003 --component BoxCollider
 unity-ctx prefab get Enemy.prefab --component NavMeshAgent --field speed
 unity-ctx asset get EnemyConfig.asset --field maxHealth
 unity-ctx scene get Stage01.unity --id 12003 --component Rigidbody --field mass
+unity-ctx asset get LevelLayout.asset --field waves.1.delay
 ```
+
+`--field` is a dotted path (shared by `get` and every `set`). A segment names
+a mapping key; a canonical non-negative integer segment indexes a list
+(`items.1.price`, `tags.0`; `01`, `+1`, `-1` are not indices); a path may end
+inside an inline mapping (`spawnOffset.y`, `m_Color.r`, `m_LocalScale.x`). A key
+that is itself numeric wins over a list index.
 
 ## v0.3 Mutation Slice
 
@@ -164,9 +171,34 @@ Rules:
   - `--as string` replaces a numeric-looking value with text.
   - The int `TYPE_MISMATCH` error carries a `hint="..."` for the float and
     bool cases.
+  - A member of a Color `{r, g, b, a}`, a Vector4/Quaternion `{x, y, z, w}`,
+    a Transform/RectTransform vector, or an inline mapping that already holds
+    a non-integer member is a float by Unity's type system and is set without
+    `--as float` (`type_hint=float`). An all-integer `{x, y}`/`{x, y, z}`
+    elsewhere may be a `Vector2Int`/`Vector3Int` and still needs `--as`.
+- `--field` takes the dotted path described under `get`: list items
+  (`items.1.price`), inline-mapping members (`spawnOffset.y`), and nested
+  mappings. Only the value token changes; the rest of the line is kept byte
+  for byte. Refused paths:
+  - a member of an object reference (`m_Script.guid`, `m_Father.fileID`,
+    `waves.0.spawn.enemy.fileID`): `ERROR REFERENCE_FIELD_NOT_SETTABLE
+    field=F reason=object_reference_member` — rewriting one member re-points
+    or breaks the reference;
+  - a list or mapping value: `ERROR FIELD_NOT_SCALAR field=F
+    field_type=list|map`;
+  - a member of an inline mapping Unity wrapped onto a second line: `ERROR
+    FIELD_NOT_REWRITABLE field=F reason=multiline_flow_mapping`.
 - A string Unity wrapped over several lines is read and replaced as one value.
   A value containing a line break or other control character is written as a
-  double-quoted scalar with escapes.
+  double-quoted scalar with escapes; one that YAML would misread plain (e.g.
+  starting with `- `) is quoted.
+- Before anything is written, the candidate bytes are parsed again: the field
+  must read back as the new value and every other field of the block must
+  read back unchanged, or the set fails with `ERROR SET_VERIFY_FAILED field=F
+  reason=value_mismatch|other_fields_changed|...` and the file is untouched.
+- A `PrefabInstance` block is refused in every namespace: `ERROR
+  UNSUPPORTED_TARGET_CLASS fileID=N class=1001 type=PrefabInstance
+  reason=overrides_live_in_m_Modifications`.
 - `--write` is required for actual file mutation.
 - `.bak` is created only when a write actually changes the file.
 - `changed=0` write requests return success without mutating the filesystem.
@@ -225,6 +257,7 @@ All `WRITE_COMMITTED` lines carry the standard set summary fields
 ```bash
 unity-ctx scene set Assets/Scenes/Stage01.unity --id 410087040 --field m_Intensity --value 3
 unity-ctx scene set Assets/Scenes/Stage01.unity --id 410087040 --field m_Intensity --value 3 --write
+unity-ctx scene set Assets/Scenes/Stage01.unity --id 410087040 --field m_Color.g --value 0.8
 ```
 
 Sets one scalar field of one scene block (a component, GameObject, or settings
@@ -245,8 +278,9 @@ Rules:
 - A `PrefabInstance` is refused: `ERROR UNSUPPORTED_TARGET_CLASS fileID=N
   class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications`.
   Its overrides are `m_Modifications` entries, not plain fields.
-- Only scalar fields are writable. Object references (`{fileID: ...}`) and
-  hierarchy links are not, so a set cannot change the scene graph.
+- Only scalar fields are writable, including members by dotted path
+  (`m_LocalScale.y`, `m_Color.g`). Object references (`{fileID: ...}`) and
+  their members are not, so a set cannot change the scene graph.
 
 Output:
 

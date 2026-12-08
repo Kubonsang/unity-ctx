@@ -54,9 +54,5 @@ func PlanSceneSet(input []byte, blocks []parser.Block, req SceneSetRequest) (Sca
 		}
 		return ScalarSetResult{}, fmt.Errorf("STRIPPED_OBJECT_MUTATION_BLOCKED fileID=%d%s reason=fields_live_in_source_prefab", req.ID, instance)
 	}
-	if target.ClassID == prefabInstanceClassID {
-		return ScalarSetResult{}, fmt.Errorf("UNSUPPORTED_TARGET_CLASS fileID=%d class=%d type=PrefabInstance reason=overrides_live_in_m_Modifications", req.ID, target.ClassID)
-	}
-
 	return planScalarSet(input, *target, req.Field, req.Value, req.As, req.Rewrite)
 }

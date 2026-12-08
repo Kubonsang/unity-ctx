@@ -441,18 +441,24 @@ func parseList(lines []string, start, indent int) ([]any, int) {
 			}
 
 			if next != -1 && childIndent > currentIndent {
+				var nextIndex int
 				if strings.HasPrefix(strings.TrimSpace(strings.TrimRight(lines[next], "\r")), "- ") {
-					childList, nextIndex := parseList(lines, next, childIndent)
-					item[key] = childList
-					result = append(result, item)
-					i = nextIndex
-					continue
+					item[key], nextIndex = parseList(lines, next, childIndent)
+				} else {
+					item[key], nextIndex = parseMap(lines, next, childIndent)
 				}
-
-				childMap, nextIndex := parseMap(lines, next, childIndent)
-				item[key] = childMap
+				// The item's remaining keys follow the nested value at the
+				// first key's column (dash + 2):
+				//
+				//	- spawn:
+				//	    count: 3
+				//	  delay: 2
+				rest, restEnd := parseMap(lines, nextIndex, currentIndent+2)
+				for restKey, restValue := range rest {
+					item[restKey] = restValue
+				}
 				result = append(result, item)
-				i = nextIndex
+				i = restEnd
 				continue
 			}
 
@@ -474,6 +480,13 @@ func parseList(lines []string, start, indent int) ([]any, int) {
 // recognised by their opening character so that an item whose text wraps onto
 // continuation lines (and so has no closing quote/brace on this line) is still
 // classified correctly.
+// IsScalarListItem reports whether the text after a block sequence's "- " is a
+// scalar or flow item rather than the first key of a block mapping, using the
+// same rule the parser applies.
+func IsScalarListItem(itemText string) bool {
+	return isScalarListItem(strings.TrimSpace(itemText))
+}
+
 func isScalarListItem(itemText string) bool {
 	if itemText == "" {
 		return false

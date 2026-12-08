@@ -195,102 +195,23 @@ func resolveAssetTarget(blocks []parser.Block, req AssetSetRequest) (parser.Bloc
 	return blocks[0], nil
 }
 
-func findFieldLine(lines []preservedLine, block parser.Block, fieldPath string) (int, error) {
-	bodyStart := block.StartLine
-	bodyEnd := block.EndLine
-	if bodyStart < 0 || bodyEnd > len(lines) || bodyStart >= bodyEnd {
-		return 0, fmt.Errorf("FIELD_NOT_REWRITABLE field=%s", fieldPath)
-	}
-
-	typeLine := -1
-	for i := bodyStart; i < bodyEnd; i++ {
-		trimmed := strings.TrimSpace(lines[i].content)
-		if trimmed == "" {
-			continue
-		}
-		if !strings.HasPrefix(lines[i].content, " ") && trimmed == block.TypeName+":" {
-			typeLine = i
-			break
-		}
-	}
-	if typeLine == -1 {
-		return 0, fmt.Errorf("FIELD_NOT_REWRITABLE field=%s", fieldPath)
-	}
-
-	parts := strings.Split(fieldPath, ".")
-	searchStart := typeLine + 1
-	searchEnd := bodyEnd
-	for depth, part := range parts {
-		expectedIndent := 2 * (depth + 1)
-		found := -1
-		nextSearchEnd := searchEnd
-
-		for i := searchStart; i < searchEnd; i++ {
-			line := lines[i].content
-			trimmed := strings.TrimSpace(line)
-			if trimmed == "" {
-				continue
-			}
-
-			indent := leadingSpaces(line)
-			if indent < expectedIndent {
-				break
-			}
-			if indent != expectedIndent || strings.HasPrefix(trimmed, "- ") {
-				continue
-			}
-
-			key, _, ok := splitField(trimmed)
-			if !ok || key != part {
-				continue
-			}
-
-			found = i
-			nextSearchEnd = findNestedSectionEnd(lines, i+1, searchEnd, expectedIndent)
-			break
-		}
-
-		if found == -1 {
-			return 0, fmt.Errorf("FIELD_NOT_REWRITABLE field=%s", fieldPath)
-		}
-
-		if depth == len(parts)-1 {
-			_, _, ok := splitField(strings.TrimSpace(lines[found].content))
-			if !ok {
-				return 0, fmt.Errorf("FIELD_NOT_SCALAR field=%s", fieldPath)
-			}
-			return found, nil
-		}
-
-		searchStart = found + 1
-		searchEnd = nextSearchEnd
-	}
-
-	return 0, fmt.Errorf("FIELD_NOT_REWRITABLE field=%s", fieldPath)
-}
-
-func findNestedSectionEnd(lines []preservedLine, start, limit, indent int) int {
-	for i := start; i < limit; i++ {
-		trimmed := strings.TrimSpace(lines[i].content)
-		if trimmed == "" {
-			continue
-		}
-		if leadingSpaces(lines[i].content) <= indent {
-			return i
-		}
-	}
-
-	return limit
-}
-
 func renderStringScalar(raw string) string {
 	if raw == "" {
 		return `""`
 	}
-	if strings.TrimSpace(raw) != raw || strings.ContainsAny(raw, ":#{}[],&*!|>'\"%@`\\") || containsControl(raw) || looksLikeNonStringScalar(raw) {
+	if strings.TrimSpace(raw) != raw || strings.ContainsAny(raw, ":#{}[],&*!|>'\"%@`\\") || containsControl(raw) || startsWithBlockIndicator(raw) || looksLikeNonStringScalar(raw) {
 		return strconv.Quote(raw)
 	}
 	return raw
+}
+
+// startsWithBlockIndicator reports a "- " or "? " (or a lone "-" / "?") start:
+// written plain, YAML reads it as a sequence entry or a complex mapping key.
+func startsWithBlockIndicator(raw string) bool {
+	if raw == "" || (raw[0] != '-' && raw[0] != '?') {
+		return false
+	}
+	return len(raw) == 1 || raw[1] == ' ' || raw[1] == '\t'
 }
 
 // containsControl reports a line break, tab, or other control character. Such

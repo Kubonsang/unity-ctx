@@ -214,7 +214,7 @@ func buildTools() []tool {
 		},
 		{
 			Name:        "unity_get",
-			Description: "Read a single field value from an object by fileID.",
+			Description: "Read a single field value from an object by fileID. field is a dotted path: nested keys, list indices (items.1.price), inline members (m_LocalPosition.x).",
 			InputSchema: schema(`{"type":"object","properties":{"namespace":{"type":"string","enum":["scene","prefab","asset"]},"file":{"type":"string"},"id":{"type":"integer"},"component":{"type":"string"},"field":{"type":"string"}},"required":["namespace","file","field"]}`),
 			handler: func(svc *app.Service, a map[string]any) (string, bool) {
 				args := app.GetArgs{Component: strArg(a, "component"), Field: strArg(a, "field")}

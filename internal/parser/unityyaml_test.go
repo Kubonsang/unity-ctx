@@ -734,3 +734,34 @@ func TestParseDecodesYAMLDoubleQuotedEscapes(t *testing.T) {
 		t.Fatalf("unknown mismatch: got %#v", fields["unknown"])
 	}
 }
+
+func TestParseListItemKeepsKeysAfterNestedFirstKey(t *testing.T) {
+	// A serialized struct whose first field is itself a struct or list: the
+	// item's later keys sit at the first key's column after the nested value.
+	// They used to be dropped.
+	input := []byte("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &11400000\nMonoBehaviour:\n" +
+		"  waves:\n" +
+		"  - spawn:\n" +
+		"      count: 3\n" +
+		"    delay: 2\n" +
+		"  - names:\n" +
+		"    - a\n" +
+		"    - b\n" +
+		"    count: 4\n" +
+		"  after: 1\n")
+
+	blocks, err := Parse(input)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	want := map[string]any{
+		"waves": []any{
+			map[string]any{"spawn": map[string]any{"count": int64(3)}, "delay": int64(2)},
+			map[string]any{"names": []any{"a", "b"}, "count": int64(4)},
+		},
+		"after": int64(1),
+	}
+	if !reflect.DeepEqual(blocks[0].Fields, want) {
+		t.Fatalf("fields mismatch:\n got: %#v\nwant: %#v", blocks[0].Fields, want)
+	}
+}

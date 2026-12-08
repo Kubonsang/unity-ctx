@@ -3,6 +3,7 @@ package document
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Kubonsang/unity-ctx/internal/parser"
@@ -160,19 +161,36 @@ func ResolveField(fields map[string]any, path string) (any, bool) {
 	current := any(fields)
 	parts := strings.Split(path, ".")
 	for _, part := range parts {
-		nextMap, ok := current.(map[string]any)
-		if !ok {
+		switch typed := current.(type) {
+		case map[string]any:
+			value, ok := typed[part]
+			if !ok {
+				return nil, false
+			}
+			current = value
+		case []any:
+			index, ok := ListIndex(part)
+			if !ok || index >= len(typed) {
+				return nil, false
+			}
+			current = typed[index]
+		default:
 			return nil, false
 		}
-
-		value, ok := nextMap[part]
-		if !ok {
-			return nil, false
-		}
-		current = value
 	}
 
 	return cloneValue(current), true
+}
+
+// ListIndex parses a field-path segment that addresses a list element
+// (items.1.price). Only the canonical decimal form is accepted: "01", "+1"
+// and "-1" are not indices.
+func ListIndex(part string) (int, bool) {
+	index, err := strconv.Atoi(part)
+	if err != nil || index < 0 || strconv.Itoa(index) != part {
+		return 0, false
+	}
+	return index, true
 }
 
 func SortedFieldKeys(fields map[string]any) []string {
