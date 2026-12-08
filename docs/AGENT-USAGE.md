@@ -27,7 +27,7 @@ cause, do not bypass it by touching the YAML.
 | What a file references | `<ns> refs <file> [--json]` | no |
 | Resolve a prefab GUID | `meta guid <prefab> --project .` | no |
 | Blast radius of a prefab | `prefab impact <prefab> --project .` | no |
-| Change an asset/prefab field | `<asset\|prefab> set ...` | no |
+| Change a field (asset/prefab/scene) | `<ns> set <file> --id N --field F --value V` | no |
 | Move a scene object | `scene reposition <file> --id N --position x,y,z` | no |
 | Reparent a scene object | `scene patch --op reparent --id T --new-parent P` → `diff` → `apply` | no |
 | Delete a scene object | `scene patch --op delete --id G [--cascade]` → `diff` → `apply --project .` | no |
@@ -46,7 +46,7 @@ Branch on the first token of the first line.
 | `FOUND` | query matched | use the `id=` |
 | `WARN` | success, review advised | proceed; for writes, inspect the flagged block first |
 | `DRY_RUN` | mutation previewed, nothing written | verify `old=`/`new=`, then re-run with `--write` |
-| `WRITE` | file written and verified | done; `.bak` backup was created |
+| `WRITE` | file written and verified | done; `<file>.bak~` backup was created |
 | `UNKNOWN` | not enough info (e.g. patch needs a GUID) | supply what is missing; never guess |
 | `NEED_PREFAB_GUID` | `.meta` lookup failed | run `meta guid`; if no `.meta`, the asset needs a Unity import |
 | `BLOCKED` | write refused by a graph-integrity failure | **do not edit raw YAML**; read the `CHECK`/`ERROR` lines and report |
@@ -66,21 +66,25 @@ refused mutation.
 ## Write safety contract
 
 `scene apply` (place_prefab / reparent / delete), `scene reposition`,
-`prefab set`, and `asset set` each run the safety kernel three times and report
+`scene set`, `prefab set`, and `asset set` each run the safety kernel three times and report
 the phase statuses on the summary line:
 
 ```
 pre_check    target file before planning    → ERROR ⇒ BLOCKED (exit 3), file untouched
 temp_check   candidate bytes before commit  → ERROR ⇒ BLOCKED (exit 3), file untouched
-   --write   atomic write + .bak backup
+   --write   atomic write + <file>.bak~ backup
 final_check  re-read file after commit      → ERROR ⇒ ERROR WRITE_COMMITTED (exit 1) + backup= path
 ```
 
 `WARN` in any phase does not block; it is surfaced via `CHECK` + `WARN` lines.
+Findings that differ only by fileID are collapsed into one line
+(`WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,...`). A stock Unity scene
+always carries some `UNKNOWN_CLASS_ID` warnings — Camera, Light, settings blocks
+and PrefabInstance are not modelled by the kernel — and they are expected.
 
 `final_check` is defense-in-depth and does **not** auto-revert: since `temp_check`
 already validated the exact bytes written, a `final_check` failure essentially
-only happens under concurrent external modification, where restoring `.bak` would
+only happens under concurrent external modification, where restoring the backup would
 destroy that edit. The tool surfaces `WRITE_COMMITTED` and leaves recovery to an
 explicit `restore`.
 
@@ -94,15 +98,34 @@ unity-ctx scene inspect Stage01.unity --id 1234 --component Rigidbody
 unity-ctx scene get Stage01.unity --id 1234 --component Rigidbody --field mass
 ```
 
-### Modify a field (asset / prefab)
+### Modify a field (asset / prefab / scene)
 ```bash
 unity-ctx asset set EnemyConfig.asset --field maxHealth --value 200          # DRY_RUN
 unity-ctx asset set EnemyConfig.asset --field maxHealth --value 200 --write  # WRITE
+unity-ctx asset set LevelLayout.asset --field waves.1.delay --value 0.5      # list item
+unity-ctx asset set EnemyConfig.asset --field moveSpeed --value 5.5 --as float
+
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Intensity --value 3 --write
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Color.g --value 0.8 --write
 
 unity-ctx prefab impact Enemy.prefab --project .
 unity-ctx prefab set Enemy.prefab --project . --id 11400000 --field moveSpeed --value 4.0
 unity-ctx prefab set Enemy.prefab --project . --id 11400000 --field moveSpeed --value 4.0 --write --ack-impact
 ```
+
+- `--field` is a dotted path: nested keys, list indices (`items.1.price`,
+  `tags.0`), inline members (`spawnOffset.y`, `m_LocalScale.x`). `get` takes the
+  same paths.
+- Unity writes `5.0` as `5` and `true` as `1`, so the file cannot tell an int
+  from a float or bool. On `TYPE_MISMATCH ... hint=...`, read the C# field
+  declaration and retry with `--as float|bool|int|string`. Never guess.
+  Members of Color, Vector4/Quaternion and Transform/RectTransform vectors are
+  known floats and need no `--as`.
+- `scene set` needs `--id` and refuses stripped blocks and `PrefabInstance`
+  (their fields live in the source prefab / `m_Modifications`).
+- Object references are never set field by field: `m_Script.guid`,
+  `m_Father.fileID` → `REFERENCE_FIELD_NOT_SETTABLE`. Use `scene patch`
+  (reparent/delete/place) for hierarchy changes.
 
 ### Move a scene object
 ```bash
@@ -113,7 +136,7 @@ unity-ctx scene reposition Stage01.unity --id 1001 --position 1.5,2,-3.4 --write
 ```
 `--id` is the **Transform** fileID (the block that owns `m_LocalPosition`), not the
 GameObject. Resolve it via `inspect ... --component Transform`. Topology is
-unchanged, so the same dry-run → `--write` → `.bak` safety contract applies.
+unchanged, so the same dry-run → `--write` → backup safety contract applies.
 
 ### Reparent a scene object
 ```bash
@@ -155,7 +178,7 @@ unity-ctx scene apply Stage01.unity --patch /tmp/chair.patch.json --write
 |-----------|----------|
 | `BLOCKED ... phase=pre_check` | Target file is already broken. Stop. Report the `CHECK`/`ERROR` lines. Never patch raw YAML. |
 | `BLOCKED ... phase=temp_check` | This change would corrupt the file. Discard the plan; go back to `inspect`/`query`. |
-| `ERROR WRITE_COMMITTED ... phase=final_check backup=<p>` | Write committed then failed verification. Recover with `unity-ctx <ns> restore <file>` (restores `<file>.bak`), then report. |
+| `ERROR WRITE_COMMITTED ... phase=final_check backup=<p>` | Write committed then failed verification. Recover with `unity-ctx <ns> restore <file>` (restores `<file>.bak~`), then report. |
 | `BLOCKED phase=plan code=WOULD_CREATE_CYCLE` | The reparent would loop the hierarchy. Choose a parent outside the target's subtree. |
 | `BLOCKED phase=plan code=WOULD_ORPHAN_CHILDREN` | Delete target still has children. Re-run `patch --op delete` with `--cascade`, or reparent the children first. |
 | `BLOCKED code=CROSS_FILE_REFERENCED` | Other files still reference the object being deleted. Do not bypass — repoint or remove those references (the reported `files=` list, or `refs`/`impact`) and retry. |

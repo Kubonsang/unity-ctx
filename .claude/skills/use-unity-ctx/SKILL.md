@@ -58,8 +58,27 @@ unity-ctx asset set EnemyConfig.asset --field maxHealth --value 200
 
 # 확인 후 실제 반영
 unity-ctx asset set EnemyConfig.asset --field maxHealth --value 200 --write
-# WRITE backup=EnemyConfig.asset.bak ... pre_check=OK temp_check=OK final_check=OK
+# WRITE backup=EnemyConfig.asset.bak~ ... pre_check=OK temp_check=OK final_check=OK
+
+# 중첩 경로: 리스트 인덱스, 인라인 맵 멤버 (get/set 공통)
+unity-ctx asset get LevelLayout.asset --field waves.1.delay
+unity-ctx asset set LevelLayout.asset --field waypoints.0.y --value 1.5 --as float
 ```
+
+- `--field`는 점(.) 경로다: 중첩 키, 리스트 인덱스(`items.1.price`, `tags.0`), 인라인 멤버(`spawnOffset.y`, `m_Color.r`).
+- Unity는 `5.0`을 `5`로, `true`를 `1`로 저장하므로 파일만으로는 int/float/bool을 구분할 수 없다. `TYPE_MISMATCH ... hint=...`가 나오면 **C# 필드 선언을 읽고** `--as float|bool|int|string`으로 재시도한다. 추측 금지.
+- Color·Vector4·Quaternion 멤버와 Transform/RectTransform 벡터 멤버는 float로 확정되므로 `--as`가 필요 없다.
+
+### 씬 컴포넌트 값 수정
+
+```bash
+# --id 필수(씬 이름은 유일하지 않음). 컴포넌트 블록의 fileID를 inspect로 확보
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Intensity --value 3            # dry-run
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Color.g --value 0.8 --write
+```
+
+- stripped 블록과 `PrefabInstance`는 거부된다(값이 원본 프리팹/`m_Modifications`에 있음).
+- 오브젝트 참조 멤버(`m_Script.guid`, `m_Father.fileID`)는 set으로 바꿀 수 없다 → 계층 변경은 `scene patch`(reparent/delete) 사용.
 
 ### 프리팹 수정
 
@@ -134,8 +153,11 @@ unity-ctx scene refs Assets/Scenes/Stage01.unity --json
 | `BLOCKED code=WOULD_ORPHAN_CHILDREN` | 자식 있는 오브젝트 삭제 시도 | `--cascade` 추가 또는 자식 먼저 reparent |
 | `BLOCKED code=CROSS_FILE_REFERENCED` | 다른 파일이 삭제 대상을 참조 | 우회 금지. 보고된 `files=` 목록의 참조를 먼저 제거/재지정 |
 | `ERROR PATCH_STALE` | patch 생성 후 씬이 변경됨 | 현재 씬 기준으로 patch 재생성 |
-| `ERROR WRITE_COMMITTED ... phase=final_check` | write 후 검증 실패 | 출력된 `backup=` 경로의 `.bak`으로 복원 |
-| `WARN` (check) | 비차단 경고 (unknown class 등) | 진행 가능. write 전 관련 블록 inspect 권장 |
+| `ERROR WRITE_COMMITTED ... phase=final_check` | write 후 검증 실패 | `unity-ctx <ns> restore <file>`로 `backup=` 경로(`<file>.bak~`)에서 복원 |
+| `ERROR TYPE_MISMATCH ... hint=...` | 값 타입이 기존 값과 다름(Unity의 5/0·1 표기) | C# 필드 타입 확인 후 `--as float\|bool\|int\|string` |
+| `ERROR REFERENCE_FIELD_NOT_SETTABLE` | 오브젝트 참조 멤버 수정 시도 | 우회 금지. 계층/참조 변경은 전용 커맨드(`scene patch`) 사용 |
+| `ERROR STRIPPED_OBJECT_MUTATION_BLOCKED` / `UNSUPPORTED_TARGET_CLASS ... PrefabInstance` | 프리팹 인스턴스 내부 값 수정 시도 | 원본 프리팹을 `prefab set`으로 수정 |
+| `WARN` (check) | 비차단 경고 (unknown class 등). fileID만 다른 경고는 `count=N file_ids=...` 한 줄로 묶임 | 진행 가능. 일반 씬의 Camera/Light/설정 블록 `UNKNOWN_CLASS_ID`는 정상 |
 | `ERROR SCAN_EDITOR_FAILED` | Editor 미실행/통신 실패 | Unity Editor를 실행하고 재시도 |
 
 ## 패턴에 없는 작업 요청 시

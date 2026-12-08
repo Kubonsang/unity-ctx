@@ -186,7 +186,7 @@ write 커맨드가 safety check에 걸렸을 때의 표준 대응.
 |------|------|
 | `BLOCKED code=GRAPH_CHECK_FAILED phase=pre_check` | 대상 파일이 이미 구조적으로 깨져 있음. **수정 시도 중단**, `CHECK`/`ERROR` 라인을 사용자에게 보고. raw YAML 편집으로 우회 금지 |
 | `BLOCKED ... phase=temp_check` | 이 변경을 적용하면 파일이 깨짐. mutation plan을 폐기하고 query/inspect 단계로 돌아가 원인 분석 |
-| `ERROR WRITE_COMMITTED ... phase=final_check backup=<경로>` | write는 이미 커밋됨. 출력된 backup 경로의 `.bak` 파일로 복원: `cp <경로>.bak <원본>` 후 사용자에게 보고 |
+| `ERROR WRITE_COMMITTED ... phase=final_check backup=<경로>` | write는 이미 커밋됨. `unity-ctx <ns> changes <원본>`으로 변경 확인 → `unity-ctx <ns> restore <원본>`으로 `<원본>.bak~`에서 복원 후 사용자에게 보고 |
 | `NEED_PREFAB_GUID` | `unity-ctx meta guid <prefab> --project <루트>` 실행. `.meta`가 없으면 Unity Editor에서 에셋 임포트 필요 — 사용자에게 알림 |
 | `UNKNOWN` (patch) | GUID 확보 전까지 apply 금지 |
 | `OMITTED` (context-pack) | `--max-tokens` 증액 또는 query 범위 축소 |
@@ -195,5 +195,5 @@ write 커맨드가 safety check에 걸렸을 때의 표준 대응.
 ### 안티패턴
 
 - `BLOCKED`를 보고 raw YAML을 직접 편집해 우회한다 — safety policy 위반이며 corruption을 확산시킨다.
-- `final_check` 실패 후 `.bak` 복원 없이 추가 수정을 시도한다 — 깨진 파일 위에 변경이 쌓인다.
+- `final_check` 실패 후 `restore` 없이 추가 수정을 시도한다 — 깨진 파일 위에 변경이 쌓인다.
 - `NEED_PREFAB_GUID`에서 GUID를 임의 문자열로 채운다 — Unity가 참조를 해석하지 못한다.

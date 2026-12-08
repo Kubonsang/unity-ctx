@@ -494,7 +494,20 @@ WRITE backup=EnemyConfig.asset.bak~ field=maxHealth old=200 new=300 type_hint=in
 OK field=maxHealth old=200 new=200 type_hint=int changed=0 verified=1
 ```
 
-`.bak~` is created only when a write actually changes the file. `changed=0` returns success without touching the filesystem.
+`.bak~` is created only when a write actually changes the file (the `~` keeps Unity from importing it). `changed=0` returns success without touching the filesystem.
+
+`--field` is a dotted path shared by `get` and every `set`: nested keys (`bounds.m_Extent.y`), list indices (`items.1.price`), and inline members (`spawnOffset.y`, `m_Color.r`). Unity writes `5.0` as `5` and `true` as `1`; when the new value's kind differs, `set` returns `TYPE_MISMATCH` with a hint, and you declare the C# type with `--as float|bool|int|string`. Members of object references (`m_Script.guid`) are refused.
+
+---
+
+### `unity-ctx scene set`
+
+Sets one scalar field of one scene block, addressed by fileID. Same dry-run / `--write` / backup / three-phase check contract as `asset set`. Stripped blocks and PrefabInstances are refused (their values live in the source prefab / `m_Modifications`).
+
+```bash
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Intensity --value 3
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Color.g --value 0.8 --write
+```
 
 ---
 
@@ -561,7 +574,7 @@ SCENES Assets/Scenes/BossRoom.unity refs=1 fileIDs=4000 Assets/Scenes/Stage01.un
 PREFABS Assets/Prefabs/EnemyElite.prefab refs=2 fileIDs=3000,3001
 ```
 
-> `scene apply`, `prefab set`, and `asset set` all carry `pre_check`/`temp_check`/`final_check` fields and refuse unsafe writes — see [Safety Integration](#safety-integration-v06) above.
+> `scene apply`, `scene set`, `prefab set`, and `asset set` all carry `pre_check`/`temp_check`/`final_check` fields and refuse unsafe writes — see [Safety Integration](#safety-integration-v06) above.
 
 ---
 

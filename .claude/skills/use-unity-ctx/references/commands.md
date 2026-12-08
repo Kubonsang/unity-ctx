@@ -241,13 +241,13 @@ Required: `--patch`
 Optional: `--write`, `--json`
 
 - `--write` 없으면 dry-run
-- 쓰기 전 `.bak` 자동 생성
+- 쓰기 전 `.bak~` 자동 생성
 - 쓰기 후 재파싱으로 fileID 검증
 
 Output:
 ```
 DRY_RUN patch=... op=place_prefab append_ops=2 changed=1 verified=1
-WRITE backup=Stage01.unity.bak patch=... op=place_prefab append_ops=2 changed=1 verified=1
+WRITE backup=Stage01.unity.bak~ patch=... op=place_prefab append_ops=2 changed=1 verified=1
 ```
 
 ---
@@ -270,14 +270,40 @@ unity-ctx asset set EnemyConfig.asset --id 11400000 --field moveSpeed --value 4.
 ```
 
 Required: `--field`, `--value`
-Optional: `--id`, `--write`, `--json`
+Optional: `--id`, `--as int|float|bool|string`, `--write`, `--json`
 
 Output:
 ```
 DRY_RUN field=maxHealth old=200 new=300 type_hint=int changed=1
-WRITE backup=EnemyConfig.asset.bak field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1
+WRITE backup=EnemyConfig.asset.bak~ field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1
 OK field=maxHealth old=200 new=200 type_hint=int changed=0 verified=1
 ```
+
+`--field` 경로 (`get`과 모든 `set` 공통):
+- 중첩 키 `bounds.m_Extent.y`, 리스트 인덱스 `items.1.price` / `tags.0`, 인라인 멤버 `spawnOffset.y` / `m_Color.r`
+- 값 토큰만 바뀌고 나머지 줄은 바이트 그대로 유지된다. 쓰기 전 후보를 재파싱해 대상 필드 외 변경이 있으면 `ERROR SET_VERIFY_FAILED`로 거부.
+- 거부: 오브젝트 참조 멤버(`m_Script.guid`) → `REFERENCE_FIELD_NOT_SETTABLE`, 리스트/맵 값 → `FIELD_NOT_SCALAR field_type=list|map`, 두 줄로 감긴 인라인 맵의 멤버 → `FIELD_NOT_REWRITABLE reason=multiline_flow_mapping`
+
+타입 (`--as`):
+- Unity는 정수값 float를 `5`, bool을 `0`/`1`로 쓴다. 기존 값과 종류가 다르면 `TYPE_MISMATCH ... hint="..."`.
+- C# 선언을 확인하고 `--as float`(5 → 5.5), `--as bool`(0/1 필드에 true/false, `1`/`0`으로 기록), `--as string`(숫자처럼 보이는 문자열 필드).
+- Color `{r,g,b,a}`, Vector4/Quaternion `{x,y,z,w}`, Transform/RectTransform 벡터, 이미 소수 멤버가 있는 인라인 맵의 멤버는 float로 자동 처리.
+
+### scene set
+
+씬 블록(컴포넌트, GameObject, 설정 블록)의 스칼라 필드 1개 수정. asset set과 같은 dry-run/`--write`/백업/3단계 check 파이프라인.
+
+```bash
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Intensity --value 3
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Color.g --value 0.8 --write
+```
+
+Required: `--id`, `--field`, `--value`
+Optional: `--as`, `--write`, `--json` (`--name`/`--component`/`--ack-impact` 거부)
+
+- stripped 블록 → `ERROR STRIPPED_OBJECT_MUTATION_BLOCKED fileID=N prefab_instance=M reason=fields_live_in_source_prefab`
+- PrefabInstance → `ERROR UNSUPPORTED_TARGET_CLASS fileID=N class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications`
+- 오브젝트 참조/계층 링크는 수정 불가 → 씬 그래프를 바꿀 수 없다
 
 ### prefab impact
 
@@ -368,7 +394,7 @@ Optional: `--write`, `--json`
 Output:
 ```
 DRY_RUN id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 pre_check=OK temp_check=OK
-WRITE backup=Stage01.unity.bak id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+WRITE backup=Stage01.unity.bak~ id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
 ```
 
 ### scene reparent (v2 patch)
@@ -443,10 +469,10 @@ REF block=3000 class=MonoBehaviour field=m_Script file_id=11500000 guid=a1b2... 
 
 ### write 커맨드 공통 safety check
 
-`asset set` / `prefab set` / `scene reposition` / `scene apply`(place_prefab·reparent·delete)는 fileid-graph 안전 검증을 3단계로 수행한다:
+`asset set` / `prefab set` / `scene set` / `scene reposition` / `scene apply`(place_prefab·reparent·delete)는 fileid-graph 안전 검증을 3단계로 수행한다:
 
 - `pre_check` — 대상 파일이 이미 깨져 있으면 `BLOCKED` (dry-run 포함, exit 3, 파일 미변경)
 - `temp_check` — 변경 결과 후보 바이트 검증, 실패 시 `BLOCKED` (exit 3)
-- `final_check` — write 후 재독 검증, 실패 시 `ERROR WRITE_COMMITTED ... backup=<경로>` (exit 1) → `.bak`으로 복원
+- `final_check` — write 후 재독 검증, 실패 시 `ERROR WRITE_COMMITTED ... backup=<경로>` (exit 1) → `unity-ctx <ns> restore <file>`로 `<file>.bak~`에서 복원
 
-`WARN`은 차단하지 않으며 summary 라인(`pre_check=WARN`)과 `CHECK` 상세 라인으로 표시된다.
+`WARN`은 차단하지 않으며 summary 라인(`pre_check=WARN`)과 `CHECK` 상세 라인으로 표시된다. fileID만 다른 finding은 `WARN code=X count=N file_ids=a,b,... [more=N]` 한 줄로 묶인다(ERROR는 fileID를 생략하지 않음).

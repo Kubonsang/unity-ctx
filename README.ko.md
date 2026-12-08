@@ -342,7 +342,20 @@ unity-ctx asset set EnemyConfig.asset --field maxHealth --value 300
 unity-ctx asset set EnemyConfig.asset --field maxHealth --value 300 --write
 ```
 
-`.bak~`은 쓰기가 실제로 파일을 바꿀 때만 생성됩니다. `changed=0`이면 파일시스템을 건드리지 않고 성공을 반환합니다.
+`.bak~`은 쓰기가 실제로 파일을 바꿀 때만 생성됩니다(`~`가 붙어 Unity가 임포트하지 않음). `changed=0`이면 파일시스템을 건드리지 않고 성공을 반환합니다.
+
+`--field`는 `get`과 모든 `set`이 공유하는 점(.) 경로입니다: 중첩 키(`bounds.m_Extent.y`), 리스트 인덱스(`items.1.price`), 인라인 멤버(`spawnOffset.y`, `m_Color.r`). Unity는 `5.0`을 `5`로, `true`를 `1`로 저장하므로 새 값의 종류가 다르면 `set`이 힌트와 함께 `TYPE_MISMATCH`를 내고, C# 타입을 `--as float|bool|int|string`으로 명시합니다. 오브젝트 참조 멤버(`m_Script.guid`)는 거부됩니다.
+
+---
+
+### `unity-ctx scene set`
+
+씬 블록 하나의 스칼라 필드를 fileID로 지정해 설정합니다. `asset set`과 같은 dry-run / `--write` / 백업 / 3단계 검사 계약을 따릅니다. stripped 블록과 PrefabInstance는 거부됩니다(값이 원본 프리팹/`m_Modifications`에 있음).
+
+```bash
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Intensity --value 3
+unity-ctx scene set Stage01.unity --id 410087040 --field m_Color.g --value 0.8 --write
+```
 
 ---
 
