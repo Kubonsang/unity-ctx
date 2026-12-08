@@ -7,3 +7,6 @@ testdata/** -text
 
 # The Unity sandbox and its ground truth are hashed byte for byte: never convert.
 ctx-sandbox/** -text
+
+# The hand-built sandbox fixture is hashed byte for byte like the real one.
+tools/sandbox/cmd/sandboxctl/testdata/** -text

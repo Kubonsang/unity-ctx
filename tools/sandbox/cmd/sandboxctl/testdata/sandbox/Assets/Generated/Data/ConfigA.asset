@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1d793031707303c3221c50fcb4800706, type: 3}
+  m_Name: ConfigA
+  m_EditorClassIdentifier: 
+  level: 7
+  gravity: -3.5
+  title: Config A
+  description: "first line\nsecond line\n  indented third"
+  names:
+  - alpha
+  - beta
+  - gamma
+  next: {fileID: 11400000, guid: 42ccbcd0cdf57902befa107b28311a92, type: 2}
+  chain:
+  - {fileID: 11400000, guid: 42ccbcd0cdf57902befa107b28311a92, type: 2}
+  - {fileID: 0}
+  - {fileID: 11400000, guid: 42ccbcd0cdf57902befa107b28311a92, type: 2}
+  prefab: {fileID: 1000, guid: 737ab28c1d10c4d77afaf235d169fe2a, type: 3}
+  shapes:
+  - rid: 1000
+  - rid: 1001
+  - rid: -2
+  references:
+    version: 2
+    RefIds:
+    - rid: 1000
+      type: {class: Circle, ns: CtxSandbox, asm: Assembly-CSharp}
+      data:
+        radius: 2
+    - rid: 1001
+      type: {class: Square, ns: CtxSandbox, asm: Assembly-CSharp}
+      data:
+        side: 3
+        name: box
