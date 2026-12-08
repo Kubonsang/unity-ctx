@@ -145,6 +145,7 @@ Required flags:
 Optional flags:
 
 - `--id`
+- `--as int|float|bool|string` (also on `prefab set` / `scene set`)
 - `--write`
 - `--json`
 - `--view`
@@ -153,6 +154,19 @@ Rules:
 
 - `asset set` targets `.asset` / `.mat` files; see `prefab set` and `scene set`
   for the other namespaces.
+- The new value must have the same kind as the current value (`TYPE_MISMATCH`
+  otherwise). Unity's YAML carries no types and writes a whole-number float as
+  an integer (`moveSpeed: 5`) and a bool as `0`/`1`, so an int-looking value is
+  ambiguous. The type is never guessed: declare it with `--as` (read the C#
+  field declaration).
+  - `--as float` accepts a float for an int-looking field (`5` → `5.5`).
+  - `--as bool` accepts `true`/`false` for a `0`/`1` field and writes `1`/`0`.
+  - `--as string` replaces a numeric-looking value with text.
+  - The int `TYPE_MISMATCH` error carries a `hint="..."` for the float and
+    bool cases.
+- A string Unity wrapped over several lines is read and replaced as one value.
+  A value containing a line break or other control character is written as a
+  double-quoted scalar with escapes.
 - `--write` is required for actual file mutation.
 - `.bak` is created only when a write actually changes the file.
 - `changed=0` write requests return success without mutating the filesystem.

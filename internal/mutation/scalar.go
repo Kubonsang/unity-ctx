@@ -12,33 +12,39 @@ import (
 // ScalarSetResult is the plan for one scalar field write (asset, prefab, or
 // scene set): the old and new rendered values and the candidate bytes.
 type ScalarSetResult struct {
-	Field       string
-	OldValue    string
-	NewValue    string
-	TypeHint    string
-	Changed     bool
+	Field    string
+	OldValue string
+	NewValue string
+	TypeHint string
+	Changed  bool
+	// VerifyValue is the raw value the field must read back as after a
+	// committed write (it differs from the requested value for --as bool on a
+	// 0/1 field, which is written as 0/1).
+	VerifyValue string
 	UpdatedData []byte
 }
 
 // planScalarSet is the namespace-independent core of every set: resolve the
 // field on the already-chosen target block, coerce the new value to the old
-// value's type, and (when rewrite is set) produce the candidate bytes.
-func planScalarSet(input []byte, target parser.Block, field, value string, rewrite bool) (ScalarSetResult, error) {
+// value's type (or to the type the caller declared with `as`), and (when
+// rewrite is set) produce the candidate bytes.
+func planScalarSet(input []byte, target parser.Block, field, value, as string, rewrite bool) (ScalarSetResult, error) {
 	oldValue, ok := document.ResolveField(target.Fields, field)
 	if !ok {
 		return ScalarSetResult{}, fmt.Errorf("FIELD_NOT_FOUND field=%s", field)
 	}
 
-	newScalar, typeHint, changed, err := coerceScalar(oldValue, value)
+	coerced, err := coerceScalar(oldValue, value, as)
 	if err != nil {
 		return ScalarSetResult{}, err
 	}
 
+	newScalar := coerced.rendered
 	updated := cloneBytes(input)
-	if !changed {
+	if !coerced.changed {
 		newScalar = renderedScalarValue(input, target, field, formatValue(oldValue))
 	}
-	if rewrite && changed {
+	if rewrite && coerced.changed {
 		updated, err = rewriteScalarField(input, target, field, newScalar)
 		if err != nil {
 			return ScalarSetResult{}, err
@@ -49,41 +55,163 @@ func planScalarSet(input []byte, target parser.Block, field, value string, rewri
 		Field:       field,
 		OldValue:    formatValue(oldValue),
 		NewValue:    newScalar,
-		TypeHint:    typeHint,
-		Changed:     changed,
+		TypeHint:    coerced.typeHint,
+		Changed:     coerced.changed,
+		VerifyValue: coerced.verify,
 		UpdatedData: updated,
 	}, nil
 }
 
-func coerceScalar(oldValue any, raw string) (string, string, bool, error) {
+// Declared value types accepted by set's --as flag.
+const (
+	AsInt    = "int"
+	AsFloat  = "float"
+	AsBool   = "bool"
+	AsString = "string"
+)
+
+// ValidAs reports whether as is empty (infer from the old value) or one of
+// the declared value types.
+func ValidAs(as string) bool {
+	switch as {
+	case "", AsInt, AsFloat, AsBool, AsString:
+		return true
+	}
+	return false
+}
+
+type coercedScalar struct {
+	rendered string // text written after "field: "
+	typeHint string
+	changed  bool
+	verify   string // raw value the re-read field must match after a write
+}
+
+// coerceScalar renders raw for a field whose current parsed value is oldValue.
+//
+// Unity's YAML carries no type information, and it writes a whole-number float
+// as an integer (moveSpeed: 5) and a bool as 0/1 (isHardMode: 1). From the file
+// alone, "5" may be an int or a float and "1" may be an int or a bool, so the
+// type is never guessed: by default the new value must match the old value's
+// parsed kind (TYPE_MISMATCH otherwise, with a hint), and the caller — who can
+// read the C# declaration — states the type explicitly with as=float|bool to
+// widen an integer-looking value. as=string writes a string field whose current
+// value happens to look numeric.
+func coerceScalar(oldValue any, raw, as string) (coercedScalar, error) {
 	value := strings.TrimSpace(raw)
+
+	switch as {
+	case AsFloat:
+		old, ok := numericValue(oldValue)
+		if !ok {
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH as=float field_type=%s value=%q", scalarKind(oldValue), raw)
+		}
+		parsed, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH type_hint=float value=%q", raw)
+		}
+		return coercedScalar{rendered: value, typeHint: AsFloat, changed: parsed != old, verify: value}, nil
+	case AsBool:
+		parsed, err := strconv.ParseBool(value)
+		if err != nil {
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH type_hint=bool value=%q", raw)
+		}
+		switch typed := oldValue.(type) {
+		case bool:
+			rendered := strconv.FormatBool(parsed)
+			return coercedScalar{rendered: rendered, typeHint: AsBool, changed: parsed != typed, verify: rendered}, nil
+		case int64:
+			if typed != 0 && typed != 1 {
+				return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH as=bool old=%d reason=not_0_or_1", typed)
+			}
+			// Unity serializes bool as 0/1.
+			rendered := "0"
+			if parsed {
+				rendered = "1"
+			}
+			return coercedScalar{rendered: rendered, typeHint: AsBool, changed: (typed == 1) != parsed, verify: rendered}, nil
+		default:
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH as=bool field_type=%s value=%q", scalarKind(oldValue), raw)
+		}
+	case AsString:
+		switch typed := oldValue.(type) {
+		case string:
+			return coercedScalar{rendered: renderStringScalar(raw), typeHint: AsString, changed: typed != raw, verify: raw}, nil
+		case int64, float64, bool:
+			// The current value only looks non-string; it is replaced as text.
+			return coercedScalar{rendered: renderStringScalar(raw), typeHint: AsString, changed: formatValue(typed) != raw, verify: raw}, nil
+		default:
+			return coercedScalar{}, fmt.Errorf("FIELD_NOT_SCALAR field_type=%T", oldValue)
+		}
+	case AsInt, "":
+	default:
+		return coercedScalar{}, fmt.Errorf("INVALID_AS as=%q allowed=int,float,bool,string", as)
+	}
 
 	switch typed := oldValue.(type) {
 	case int64:
 		parsed, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
-			return "", "", false, fmt.Errorf("TYPE_MISMATCH type_hint=int value=%q", raw)
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH type_hint=int value=%q%s", raw, intMismatchHint(typed, value, as))
 		}
-		return strconv.FormatInt(parsed, 10), "int", parsed != typed, nil
+		rendered := strconv.FormatInt(parsed, 10)
+		return coercedScalar{rendered: rendered, typeHint: AsInt, changed: parsed != typed, verify: rendered}, nil
 	case float64:
+		if as == AsInt {
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH as=int field_type=float value=%q", raw)
+		}
 		parsed, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			return "", "", false, fmt.Errorf("TYPE_MISMATCH type_hint=float value=%q", raw)
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH type_hint=float value=%q", raw)
 		}
-		return value, "float", parsed != typed, nil
+		return coercedScalar{rendered: value, typeHint: AsFloat, changed: parsed != typed, verify: value}, nil
 	case bool:
+		if as == AsInt {
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH as=int field_type=bool value=%q", raw)
+		}
 		parsed, err := strconv.ParseBool(value)
 		if err != nil {
-			return "", "", false, fmt.Errorf("TYPE_MISMATCH type_hint=bool value=%q", raw)
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH type_hint=bool value=%q", raw)
 		}
 		rendered := strconv.FormatBool(parsed)
-		return rendered, "bool", parsed != typed, nil
+		return coercedScalar{rendered: rendered, typeHint: AsBool, changed: parsed != typed, verify: rendered}, nil
 	case string:
-		rendered := renderStringScalar(raw)
-		return rendered, "string", typed != raw, nil
+		if as == AsInt {
+			return coercedScalar{}, fmt.Errorf("TYPE_MISMATCH as=int field_type=string value=%q", raw)
+		}
+		return coercedScalar{rendered: renderStringScalar(raw), typeHint: AsString, changed: typed != raw, verify: raw}, nil
 	default:
-		return "", "", false, fmt.Errorf("FIELD_NOT_SCALAR field_type=%T", oldValue)
+		return coercedScalar{}, fmt.Errorf("FIELD_NOT_SCALAR field_type=%T", oldValue)
 	}
+}
+
+// intMismatchHint explains the two common Unity cases behind an int
+// TYPE_MISMATCH: a float field holding a whole number, and a bool stored 0/1.
+func intMismatchHint(old int64, value, as string) string {
+	if as == AsInt {
+		return ""
+	}
+	if _, err := strconv.ParseFloat(value, 64); err == nil {
+		return ` hint="Unity writes whole-number floats as integers; if the C# field is a float, retry with --as float"`
+	}
+	if _, err := strconv.ParseBool(value); err == nil && (old == 0 || old == 1) {
+		return ` hint="Unity writes bools as 0/1; if the C# field is a bool, retry with --as bool (or --value 0|1)"`
+	}
+	return ""
+}
+
+func scalarKind(value any) string {
+	switch value.(type) {
+	case int64:
+		return "int"
+	case float64:
+		return "float"
+	case bool:
+		return "bool"
+	case string:
+		return "string"
+	}
+	return fmt.Sprintf("%T", value)
 }
 
 func rewriteScalarField(input []byte, block parser.Block, fieldPath, rendered string) ([]byte, error) {

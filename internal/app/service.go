@@ -334,6 +334,7 @@ func (s *Service) setAsset(path string, args SetArgs, result SetResult) (SetResu
 				ID:      args.ID,
 				Field:   args.Field,
 				Value:   args.Value,
+				As:      args.As,
 				Rewrite: true,
 			})
 		})
@@ -356,6 +357,7 @@ func (s *Service) setScene(path string, args SetArgs, result SetResult) (SetResu
 				ID:      args.ID,
 				Field:   args.Field,
 				Value:   args.Value,
+				As:      args.As,
 				Rewrite: true,
 			})
 		})
@@ -413,7 +415,7 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 	}
 
 	if !plan.Changed {
-		verification := s.verifySetValue(path, args)
+		verification := s.verifySetValue(path, args, plan.VerifyValue)
 		result.Status = "OK"
 		result.Body = fmt.Sprintf(
 			"OK field=%s old=%s new=%s type_hint=%s changed=%d verified=%d%s%s",
@@ -433,7 +435,7 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 	backupPath, writeErr := mutation.WriteWithBackup(path, plan.UpdatedData)
 	verification := setVerification{}
 	if writeErr == nil || writeCommitted(writeErr) {
-		verification = s.verifySetValue(path, args)
+		verification = s.verifySetValue(path, args, plan.VerifyValue)
 	}
 
 	if writeErr != nil {
@@ -558,6 +560,7 @@ func (s *Service) setPrefab(path string, jsonOut bool, args SetArgs, result SetR
 		ID:      args.ID,
 		Field:   args.Field,
 		Value:   args.Value,
+		As:      args.As,
 		Rewrite: true,
 	})
 	if err != nil {
@@ -596,7 +599,7 @@ func (s *Service) setPrefab(path string, jsonOut bool, args SetArgs, result SetR
 		return result, 0
 	}
 	if !plan.Changed {
-		verification := s.verifySetValue(path, args)
+		verification := s.verifySetValue(path, args, plan.VerifyValue)
 		result.Status = impactResult.Status
 		result.Body = formatPrefabSetBody("OK", "", plan, impactResult, boolToInt(verification.Matched), false, checks)
 		result.Safety = newSafetyPayload(checks)
@@ -611,7 +614,7 @@ func (s *Service) setPrefab(path string, jsonOut bool, args SetArgs, result SetR
 	backupPath, writeErr := mutation.WriteWithBackup(path, plan.UpdatedData)
 	verification := setVerification{}
 	if writeErr == nil || writeCommitted(writeErr) {
-		verification = s.verifySetValue(path, args)
+		verification = s.verifySetValue(path, args, plan.VerifyValue)
 	}
 	if writeErr != nil {
 		result.Status = "ERROR"
@@ -694,7 +697,9 @@ type setVerification struct {
 	Actual  string
 }
 
-func (s *Service) verifySetValue(path string, args SetArgs) setVerification {
+// verifySetValue re-reads the field after a write and compares it with want,
+// the raw value the plan wrote (see mutation.ScalarSetResult.VerifyValue).
+func (s *Service) verifySetValue(path string, args SetArgs, want string) setVerification {
 	loaded, err := s.load(path)
 	if err != nil {
 		return setVerification{Actual: "UNREADABLE"}
@@ -712,7 +717,7 @@ func (s *Service) verifySetValue(path string, args SetArgs) setVerification {
 
 	actual := formatValue(value)
 	return setVerification{
-		Matched: matchesSetValue(value, args.Value),
+		Matched: matchesSetValue(value, want),
 		Actual:  actual,
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/Kubonsang/unity-ctx/internal/core"
 	"github.com/Kubonsang/unity-ctx/internal/impact"
 	"github.com/Kubonsang/unity-ctx/internal/mcp"
+	"github.com/Kubonsang/unity-ctx/internal/mutation"
 	"github.com/Kubonsang/unity-ctx/internal/parser"
 	"github.com/Kubonsang/unity-ctx/internal/version"
 )
@@ -107,6 +108,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	contactSurfaces := flagSet.String("contact-surfaces", "", "")
 	geometry := flagSet.String("geometry", "", "")
 	contracts := flagSet.String("contracts", "", "")
+	asType := flagSet.String("as", "", "")
 
 	if err := flagSet.Parse(args[3:]); err != nil {
 		_, _ = fmt.Fprintf(stderr, "ERROR %v\n", err)
@@ -127,6 +129,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	if command != "scan" && seenFlags["geometry"] {
 		_, _ = fmt.Fprintf(stderr, "ERROR %s does not accept --geometry\n", command)
+		return 2
+	}
+	if command != "set" && seenFlags["as"] {
+		_, _ = fmt.Fprintf(stderr, "ERROR %s does not accept --as\n", command)
+		return 2
+	}
+	if command == "set" && (!mutation.ValidAs(*asType) || (seenFlags["as"] && *asType == "")) {
+		_, _ = io.WriteString(stderr, "ERROR set supports --as int|float|bool|string\n")
 		return 2
 	}
 	if command != "scan" && seenFlags["contracts"] {
@@ -1033,6 +1043,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			ID:        *fileID,
 			Field:     *field,
 			Value:     *value,
+			As:        *asType,
 			Project:   *project,
 			AckImpact: *ackImpact,
 			Write:     *writeFlag,

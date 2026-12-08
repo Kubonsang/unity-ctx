@@ -662,3 +662,47 @@ func TestPlanAssetSetRewriteReplacesWholeMultilineScalar(t *testing.T) {
 		})
 	}
 }
+
+func TestCoerceScalarDeclaredTypes(t *testing.T) {
+	cases := []struct {
+		name     string
+		old      any
+		raw, as  string
+		rendered string
+		hint     string
+		changed  bool
+		verify   string
+		err      string
+	}{
+		{name: "whole float stored as int needs --as", old: int64(5), raw: "5.5", err: `TYPE_MISMATCH type_hint=int value="5.5" hint="Unity writes whole-number floats as integers; if the C# field is a float, retry with --as float"`},
+		{name: "as float widens int-looking value", old: int64(5), raw: "5.5", as: "float", rendered: "5.5", hint: "float", changed: true, verify: "5.5"},
+		{name: "as float on float", old: 3.5, raw: "3.5", as: "float", rendered: "3.5", hint: "float", changed: false, verify: "3.5"},
+		{name: "as float rejects string field", old: "abc", raw: "1.5", as: "float", err: `TYPE_MISMATCH as=float field_type=string value="1.5"`},
+		{name: "bool stored as 0/1 needs --as", old: int64(0), raw: "true", err: `TYPE_MISMATCH type_hint=int value="true" hint="Unity writes bools as 0/1; if the C# field is a bool, retry with --as bool (or --value 0|1)"`},
+		{name: "as bool writes unity 1", old: int64(0), raw: "true", as: "bool", rendered: "1", hint: "bool", changed: true, verify: "1"},
+		{name: "as bool unchanged", old: int64(1), raw: "true", as: "bool", rendered: "1", hint: "bool", changed: false, verify: "1"},
+		{name: "as bool refuses non 0/1", old: int64(7), raw: "true", as: "bool", err: "TYPE_MISMATCH as=bool old=7 reason=not_0_or_1"},
+		{name: "as string replaces numeric-looking", old: int64(2), raw: "2.0a", as: "string", rendered: "2.0a", hint: "string", changed: true, verify: "2.0a"},
+		{name: "as string quotes numeric text", old: int64(2), raw: "3", as: "string", rendered: `"3"`, hint: "string", changed: true, verify: "3"},
+		{name: "as int on float refused", old: 1.5, raw: "2", as: "int", err: `TYPE_MISMATCH as=int field_type=float value="2"`},
+		{name: "plain int mismatch has no hint", old: int64(5), raw: "abc", err: `TYPE_MISMATCH type_hint=int value="abc"`},
+		{name: "invalid as", old: int64(5), raw: "1", as: "double", err: `INVALID_AS as="double" allowed=int,float,bool,string`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := coerceScalar(tc.old, tc.raw, tc.as)
+			if tc.err != "" {
+				if err == nil || err.Error() != tc.err {
+					t.Fatalf("error mismatch: got %v want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.rendered != tc.rendered || got.typeHint != tc.hint || got.changed != tc.changed || got.verify != tc.verify {
+				t.Fatalf("got %+v want rendered=%q hint=%q changed=%v verify=%q", got, tc.rendered, tc.hint, tc.changed, tc.verify)
+			}
+		})
+	}
+}

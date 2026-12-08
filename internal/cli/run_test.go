@@ -1513,6 +1513,44 @@ func TestSceneSetRefusesPrefabInstanceAndStrippedTargets(t *testing.T) {
 	}
 }
 
+func TestAssetSetUnityNumericAmbiguityNeedsDeclaredType(t *testing.T) {
+	asset := copyFixtureToTemp(t, filepath.Join(repoRoot(t), "testdata", "assets", "item_database.asset"), "ItemDatabase.asset")
+
+	mismatch := runCLI(t, "asset", "set", asset, "--field", "moveSpeed", "--value", "5.5")
+	wantMismatch := "ERROR TYPE_MISMATCH type_hint=int value=\"5.5\" hint=\"Unity writes whole-number floats as integers; if the C# field is a float, retry with --as float\"\n"
+	if mismatch.exitCode != 1 || mismatch.stdout != wantMismatch {
+		t.Fatalf("mismatch output: exit=%d stdout=%q", mismatch.exitCode, mismatch.stdout)
+	}
+
+	asFloat := runCLI(t, "asset", "set", asset, "--field", "moveSpeed", "--value", "5.5", "--as", "float", "--write")
+	wantFloat := "WRITE backup=" + asset + ".bak field=moveSpeed old=5 new=5.5 type_hint=float changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+	if asFloat.exitCode != 0 || asFloat.stdout != wantFloat {
+		t.Fatalf("--as float output: exit=%d stdout=%q stderr=%q", asFloat.exitCode, asFloat.stdout, asFloat.stderr)
+	}
+
+	asBool := runCLI(t, "asset", "set", asset, "--field", "isHardMode", "--value", "true", "--as", "bool", "--write")
+	wantBool := "WRITE backup=" + asset + ".bak field=isHardMode old=0 new=1 type_hint=bool changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+	if asBool.exitCode != 0 || asBool.stdout != wantBool {
+		t.Fatalf("--as bool output: exit=%d stdout=%q stderr=%q", asBool.exitCode, asBool.stdout, asBool.stderr)
+	}
+
+	data, _ := os.ReadFile(asset)
+	if !strings.Contains(string(data), "  moveSpeed: 5.5\n") || !strings.Contains(string(data), "  isHardMode: 1\n") {
+		t.Fatalf("written values missing:\n%s", data)
+	}
+}
+
+func TestSetAsFlagGating(t *testing.T) {
+	notSet := runCLI(t, "asset", "get", "testdata/assets/item_database.asset", "--field", "moveSpeed", "--as", "float")
+	if notSet.exitCode != 2 || notSet.stderr != "ERROR get does not accept --as\n" {
+		t.Fatalf("non-set --as: exit=%d stderr=%q", notSet.exitCode, notSet.stderr)
+	}
+	invalid := runCLI(t, "asset", "set", "testdata/assets/item_database.asset", "--field", "moveSpeed", "--value", "1", "--as", "double")
+	if invalid.exitCode != 2 || invalid.stderr != "ERROR set supports --as int|float|bool|string\n" {
+		t.Fatalf("invalid --as: exit=%d stderr=%q", invalid.exitCode, invalid.stderr)
+	}
+}
+
 func TestSceneSetRequiresID(t *testing.T) {
 	result := runCLI(t, "scene", "set", "testdata/scenes/simple_scene.unity", "--field", "m_Name", "--value", "Chair_02")
 	if result.exitCode != 2 {

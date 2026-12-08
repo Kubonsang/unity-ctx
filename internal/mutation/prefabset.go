@@ -9,11 +9,14 @@ import (
 )
 
 type PrefabSetRequest struct {
-	Path    string
-	HasID   bool
-	ID      int64
-	Field   string
-	Value   string
+	Path  string
+	HasID bool
+	ID    int64
+	Field string
+	Value string
+	// As declares the value type when the old value is ambiguous
+	// (int|float|bool|string); empty infers it from the old value.
+	As      string
 	Rewrite bool
 }
 
@@ -30,7 +33,7 @@ func PlanPrefabSet(input []byte, blocks []parser.Block, req PrefabSetRequest) (P
 		return PrefabSetResult{}, err
 	}
 
-	return planScalarSet(input, target, req.Field, req.Value, req.Rewrite)
+	return planScalarSet(input, target, req.Field, req.Value, req.As, req.Rewrite)
 }
 
 func validatePrefabMutationPath(path string) error {

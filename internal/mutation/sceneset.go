@@ -11,10 +11,13 @@ import (
 const prefabInstanceClassID = 1001
 
 type SceneSetRequest struct {
-	Path    string
-	ID      int64
-	Field   string
-	Value   string
+	Path  string
+	ID    int64
+	Field string
+	Value string
+	// As declares the value type when the old value is ambiguous
+	// (int|float|bool|string); empty infers it from the old value.
+	As      string
 	Rewrite bool
 }
 
@@ -55,5 +58,5 @@ func PlanSceneSet(input []byte, blocks []parser.Block, req SceneSetRequest) (Sca
 		return ScalarSetResult{}, fmt.Errorf("UNSUPPORTED_TARGET_CLASS fileID=%d class=%d type=PrefabInstance reason=overrides_live_in_m_Modifications", req.ID, target.ClassID)
 	}
 
-	return planScalarSet(input, *target, req.Field, req.Value, req.Rewrite)
+	return planScalarSet(input, *target, req.Field, req.Value, req.As, req.Rewrite)
 }

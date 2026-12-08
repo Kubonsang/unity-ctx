@@ -38,6 +38,7 @@ type SetArgs struct {
 	ID        int64
 	Field     string
 	Value     string
+	As        string // declared value type for ambiguous Unity scalars (int|float|bool|string)
 	Project   string
 	AckImpact bool
 	Write     bool
