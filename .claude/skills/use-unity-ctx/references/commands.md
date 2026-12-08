@@ -301,8 +301,23 @@ unity-ctx scene set Stage01.unity --id 410087040 --field m_Color.g --value 0.8 -
 Required: `--id`, `--field`, `--value`
 Optional: `--as`, `--write`, `--json` (`--name`/`--component`/`--ack-impact` 거부)
 
-- stripped 블록 → `ERROR STRIPPED_OBJECT_MUTATION_BLOCKED fileID=N prefab_instance=M reason=fields_live_in_source_prefab`
-- PrefabInstance → `ERROR UNSUPPORTED_TARGET_CLASS fileID=N class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications`
+- `--project` 없이 stripped 블록 → `ERROR STRIPPED_OBJECT_MUTATION_BLOCKED ... hint="..."`, PrefabInstance → `ERROR UNSUPPORTED_TARGET_CLASS ... class=1001 ... hint="..."`
+
+프리팹 override (`--project` + PrefabInstance `--id`면 `--target`):
+
+```bash
+unity-ctx scene set Level.unity --id 832575519 --target 3456789012345678901 --field moveSpeed --value 9 --project .
+unity-ctx scene set Level.unity --id 832575520 --field m_LocalPosition.y --value 1.5 --project .   # stripped id
+```
+```
+DRY_RUN field=moveSpeed old=7.5 new=9 type_hint=float changed=1 target=3456789012345678901 property=moveSpeed override=update source=Assets/Prefabs/Player.prefab pre_check=WARN temp_check=WARN
+```
+- 원본 프리팹(`m_SourcePrefab` GUID → `.meta`)에서 target/필드/타입 검증. 실패 시 `SOURCE_PREFAB_NOT_FOUND` / `OVERRIDE_TARGET_NOT_FOUND` / `FIELD_NOT_FOUND ... target= source=`
+- 같은 target+property 항목이 있으면 값만 수정(`override=update`), 없으면 Unity 형식으로 추가(`override=add`), 같은 값이면 쓰지 않음(`override=none`)
+- 리스트 인덱스는 Unity 경로로 변환: `items.1.price` → `property=items.Array.data[1].price`
+- 중첩 프리팹 내부 오브젝트, 모델(.fbx) 원본, 오브젝트 참조 override는 거부
+
+읽기: `scene query --name X`는 `m_Name` override로 PrefabInstance도 찾고, `scene inspect --id <PrefabInstance>`는 `OVERRIDE target=… property=… value=…` 줄을 출력, `summarize`는 `prefab_instances=N`을 덧붙인다.
 - 오브젝트 참조/계층 링크는 수정 불가 → 씬 그래프를 바꿀 수 없다
 
 ### prefab impact

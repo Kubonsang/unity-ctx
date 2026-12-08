@@ -63,9 +63,80 @@ func Build(blocks []parser.Block) *Doc {
 		if name, ok := fieldString(cloned.Fields, "m_Name"); ok {
 			doc.byName[name] = append(doc.byName[name], cloned)
 		}
+		// A prefab instance has no GameObject block in the file; its name
+		// is an m_Name override, so it is found by that name.
+		for _, name := range PrefabInstanceNames(cloned) {
+			doc.byName[name] = append(doc.byName[name], cloned)
+		}
 	}
 
 	return doc
+}
+
+// PrefabInstanceClassID is Unity's PrefabInstance class.
+const PrefabInstanceClassID = 1001
+
+// Override is one m_Modifications entry of a PrefabInstance.
+type Override struct {
+	TargetID     int64
+	TargetGUID   string
+	PropertyPath string
+	Value        any
+	RefFileID    int64 // objectReference, 0 when the override is a value
+	RefGUID      string
+}
+
+// PrefabInstanceOverrides returns a PrefabInstance block's m_Modifications
+// entries in file order (nil for any other block).
+func PrefabInstanceOverrides(block parser.Block) []Override {
+	if block.ClassID != PrefabInstanceClassID {
+		return nil
+	}
+	entries, _ := ResolveField(block.Fields, "m_Modification.m_Modifications")
+	list, _ := entries.([]any)
+	overrides := make([]Override, 0, len(list))
+	for _, entry := range list {
+		mod, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		override := Override{Value: mod["value"]}
+		override.PropertyPath, _ = mod["propertyPath"].(string)
+		if target, ok := mod["target"].(map[string]any); ok {
+			override.TargetID, _ = parser.AsInt64(target["fileID"])
+			override.TargetGUID, _ = target["guid"].(string)
+		}
+		if ref, ok := mod["objectReference"].(map[string]any); ok {
+			override.RefFileID, _ = parser.AsInt64(ref["fileID"])
+			override.RefGUID, _ = ref["guid"].(string)
+		}
+		overrides = append(overrides, override)
+	}
+	return overrides
+}
+
+// PrefabInstanceNames returns the distinct m_Name override values of a
+// PrefabInstance, in file order: the names its objects show in the scene.
+func PrefabInstanceNames(block parser.Block) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, override := range PrefabInstanceOverrides(block) {
+		name, ok := override.Value.(string)
+		if override.PropertyPath != "m_Name" || !ok || name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	return names
+}
+
+// PrefabInstanceSourceGUID returns the GUID of a PrefabInstance's source
+// prefab (m_SourcePrefab).
+func PrefabInstanceSourceGUID(block parser.Block) string {
+	source, _ := block.Fields["m_SourcePrefab"].(map[string]any)
+	guid, _ := source["guid"].(string)
+	return guid
 }
 
 func (d *Doc) FindByFileID(fileID int64) (parser.Block, bool) {

@@ -39,6 +39,8 @@ type SetArgs struct {
 	Field     string
 	Value     string
 	As        string // declared value type for ambiguous Unity scalars (int|float|bool|string)
+	HasTarget bool
+	Target    int64 // object fileID in the source prefab (scene set of a prefab override)
 	Project   string
 	AckImpact bool
 	Write     bool

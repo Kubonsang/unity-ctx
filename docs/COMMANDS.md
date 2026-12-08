@@ -108,6 +108,10 @@ unity-ctx prefab summarize Assets/Prefabs/Enemy.prefab
 unity-ctx asset summarize Assets/Configs/EnemyConfig.asset
 ```
 
+`prefab_instances=N` is appended when the file holds PrefabInstance blocks:
+objects inside a prefab instance have no GameObject block of their own, so
+`game_objects` alone undercounts a scene built from prefabs.
+
 ### query
 
 ```bash
@@ -116,12 +120,33 @@ unity-ctx scene query Stage01.unity --name Chair
 unity-ctx scene query Stage01.unity --type GameObject
 ```
 
+A PrefabInstance is found by `--name` through its `m_Name` override(s) — the
+name it shows in the Hierarchy:
+
+```text
+FOUND fileID=832575519 type=PrefabInstance name="Player" source_guid=9f8e7d6c5b4a39281706f5e4d3c2b1a0
+```
+
+`name=` is printed when the instance has exactly one `m_Name` override. A
+GameObject and a prefab instance with the same name are `AMBIGUOUS_NAME`.
+
 ### inspect
 
 ```bash
 unity-ctx prefab inspect Enemy.prefab --component NavMeshAgent
 unity-ctx asset inspect EnemyConfig.asset
 unity-ctx scene inspect Stage01.unity --id 12003 --component BoxCollider
+```
+
+Inspecting a PrefabInstance adds its source GUID, scene parent
+(`m_TransformParent`), override count (and non-zero removed/added counts), and
+one `OVERRIDE` line per `m_Modifications` entry. `value=` is last on the line;
+an object-reference override shows `ref_file_id=`/`ref_guid=` instead.
+
+```text
+OK component=PrefabInstance fileID=832575519 fields=... source_guid=9f8e7d6c5b4a39281706f5e4d3c2b1a0 parent=0 overrides=2
+OVERRIDE target=1234567890123456789 property=m_Name value=Player
+OVERRIDE target=3456789012345678901 property=moveSpeed value=7.5
 ```
 
 ### get
@@ -270,19 +295,20 @@ block), addressed by fileID. Same dry-run-first / `--write` / `.bak~` /
 `pre_check`→`temp_check`→`final_check` pipeline and output shape as
 `asset set`.
 
-Required flags: `--id`, `--field`, `--value`. Optional: `--write`, `--json`.
+Required flags: `--id`, `--field`, `--value`. Optional: `--as`, `--target`,
+`--project` (prefab overrides, below), `--write`, `--json`.
 
 Rules:
 
 - `--id` is required (scene object names are not unique); `--name`,
   `--component`, `--ack-impact` are rejected.
 - No impact scan: other files do not reference scene objects by fileID+GUID.
-- A stripped block (a placeholder for an object that lives in a prefab asset)
-  is refused: `ERROR STRIPPED_OBJECT_MUTATION_BLOCKED fileID=N
-  prefab_instance=M reason=fields_live_in_source_prefab`.
-- A `PrefabInstance` is refused: `ERROR UNSUPPORTED_TARGET_CLASS fileID=N
-  class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications`.
-  Its overrides are `m_Modifications` entries, not plain fields.
+- Without `--project`, a stripped block (a placeholder for an object that
+  lives in a prefab asset) is refused: `ERROR STRIPPED_OBJECT_MUTATION_BLOCKED
+  fileID=N prefab_instance=M reason=fields_live_in_source_prefab hint="..."`,
+  and a `PrefabInstance` is refused: `ERROR UNSUPPORTED_TARGET_CLASS fileID=N
+  class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications
+  hint="..."`. Set those values as prefab overrides (below).
 - Only scalar fields are writable, including members by dotted path
   (`m_LocalScale.y`, `m_Color.g`). Object references (`{fileID: ...}`) and
   their members are not, so a set cannot change the scene graph.
@@ -292,6 +318,49 @@ Output:
 ```text
 DRY_RUN field=m_Intensity old=2 new=3 type_hint=int changed=1 pre_check=OK temp_check=OK
 WRITE backup=Stage01.unity.bak~ field=m_Intensity old=2 new=3 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+```
+
+#### Prefab overrides
+
+```bash
+# an object inside a prefab instance: --id is the PrefabInstance, --target the
+# object's fileID in the source prefab
+unity-ctx scene set Level.unity --id 832575519 --target 3456789012345678901 \
+  --field moveSpeed --value 9 --project .
+# a stripped block already names its instance and source object
+unity-ctx scene set Level.unity --id 832575520 --field m_LocalPosition.y --value 1.5 --project .
+```
+
+With `--project` (and `--target` when `--id` is a PrefabInstance), `scene set`
+writes the value as a PrefabInstance override — one `m_Modifications` entry —
+instead of a field of a scene block. The same dry-run / `--write` / backup /
+check pipeline applies.
+
+- The source prefab is resolved from `m_SourcePrefab`'s GUID through the
+  project's `.meta` files. Its target block and field are read so that an
+  override is never written for a target, property, or value type that does not
+  exist there: `ERROR SOURCE_PREFAB_NOT_FOUND guid=G project=P`, `ERROR
+  OVERRIDE_TARGET_NOT_FOUND target=N source=S`, `ERROR FIELD_NOT_FOUND field=F
+  target=N source=S`. A model source (`.fbx` ...) is `UNSUPPORTED_SOURCE_PREFAB`;
+  an object of a prefab nested in the source is `UNSUPPORTED_OVERRIDE_TARGET
+  reason=nested_prefab_object`.
+- The field is typed by the source prefab's value (plus the existing
+  override's, when it holds a fraction), with the same `--as` rules as any set.
+- An existing entry for the same target and property path has only its `value`
+  rewritten (`override=update`). Otherwise one entry is appended in Unity's
+  layout (`override=add`); `m_Modifications: []` becomes a block list. A value
+  equal to the current one writes nothing (`override=none`, `changed=0`).
+- `--field` list indices become Unity's property path (`items.1.price` →
+  `property=items.Array.data[1].price`).
+- Object-reference properties and existing object-reference overrides are
+  refused (`REFERENCE_FIELD_NOT_SETTABLE`).
+- `--target` is accepted only by `scene set`; with a stripped `--id` it is
+  refused (`OVERRIDE_TARGET_CONFLICT`), and a PrefabInstance `--id` without it
+  is `OVERRIDE_TARGET_REQUIRED`.
+
+```text
+DRY_RUN field=moveSpeed old=7.5 new=9 type_hint=float changed=1 target=3456789012345678901 property=moveSpeed override=update source=Assets/Prefabs/Player.prefab pre_check=WARN temp_check=WARN
+WRITE backup=Level.unity.bak~ field=maxHealth old=100 new=250 type_hint=int changed=1 target=3456789012345678901 property=maxHealth override=add source=Assets/Prefabs/Player.prefab verified=1 pre_check=WARN temp_check=WARN final_check=WARN
 ```
 
 ## v0.4 Foundation Slice

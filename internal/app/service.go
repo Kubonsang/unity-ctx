@@ -337,18 +337,22 @@ func (s *Service) setAsset(path string, args SetArgs, result SetResult) (SetResu
 				As:      args.As,
 				Rewrite: true,
 			})
-		})
+		}, func(want string) setVerification { return s.verifySetValue(path, args, want) })
 }
 
 // setScene writes one scalar field of a plain scene block, by fileID. Scene
 // objects are not referenced from other files by fileID+GUID the way prefab
-// assets are, so there is no impact scan or --ack-impact step; stripped blocks
-// and PrefabInstance overrides are refused by the planner.
+// assets are, so there is no impact scan or --ack-impact step. With --project
+// (and --target for a PrefabInstance id) it sets a prefab override instead;
+// without it, stripped blocks and PrefabInstances are refused by the planner.
 func (s *Service) setScene(path string, args SetArgs, result SetResult) (SetResult, int) {
 	if !args.HasID {
 		result.Status = "ERROR"
 		result.Body = "ERROR set requires --id"
 		return result, 1
+	}
+	if args.HasTarget || strings.TrimSpace(args.Project) != "" {
+		return s.setSceneOverride(path, args, result)
 	}
 	return s.setScalar(path, args, result, fmt.Sprintf(" file=%s id=%d field=%s", path, args.ID, args.Field),
 		func(data []byte, blocks []parser.Block) (mutation.ScalarSetResult, error) {
@@ -360,13 +364,102 @@ func (s *Service) setScene(path string, args SetArgs, result SetResult) (SetResu
 				As:      args.As,
 				Rewrite: true,
 			})
+		}, func(want string) setVerification { return s.verifySetValue(path, args, want) })
+}
+
+// setSceneOverride sets a field of an object inside a prefab instance as a
+// PrefabInstance override (an m_Modifications entry). The source prefab is
+// resolved from m_SourcePrefab's GUID under --project and the field is
+// validated and typed against it, so no override is written for a target or
+// property that does not exist there.
+func (s *Service) setSceneOverride(path string, args SetArgs, result SetResult) (SetResult, int) {
+	project := strings.TrimSpace(args.Project)
+	if project == "" {
+		result.Status = "ERROR"
+		result.Body = "ERROR set requires --project with --target (the source prefab is resolved under it)"
+		return result, 1
+	}
+
+	var resolved mutation.OverrideTarget
+	var sourceBlocks []parser.Block
+	property := ""
+	blockedKV := fmt.Sprintf(" file=%s id=%d target=%d field=%s", path, args.ID, args.Target, args.Field)
+	return s.setScalar(path, args, result, blockedKV,
+		func(data []byte, blocks []parser.Block) (mutation.ScalarSetResult, error) {
+			ot, err := mutation.ResolveOverrideTarget(blocks, args.ID, args.Target)
+			if err != nil {
+				return mutation.ScalarSetResult{}, err
+			}
+			sourcePath, source, err := loadSourcePrefab(project, ot.SourceGUID)
+			if err != nil {
+				return mutation.ScalarSetResult{}, err
+			}
+			plan, err := mutation.PlanSceneOverride(data, ot, source, sourcePath, args.Field, args.Value, args.As, true)
+			if err != nil {
+				return mutation.ScalarSetResult{}, err
+			}
+			if target, ok := findBlockByFileID(source, ot.TargetID); ok {
+				property = mutation.UnityPropertyPath(target.Fields, args.Field)
+			}
+			resolved, sourceBlocks = ot, source
+			return plan, nil
+		},
+		func(want string) setVerification {
+			blocks, err := parser.ParseFile(path)
+			if err != nil {
+				return setVerification{Actual: "UNREADABLE"}
+			}
+			value, ok := mutation.ReadOverrideValue(blocks, resolved.Instance.FileID, resolved.TargetID, resolved.SourceGUID, property)
+			if !ok {
+				// No override: the instance shows the source prefab's value
+				// (the unchanged case, where nothing was written).
+				target, found := findBlockByFileID(sourceBlocks, resolved.TargetID)
+				if !found {
+					return setVerification{Actual: "OVERRIDE_NOT_FOUND"}
+				}
+				if value, ok = document.ResolveField(target.Fields, args.Field); !ok {
+					return setVerification{Actual: "OVERRIDE_NOT_FOUND"}
+				}
+			}
+			return setVerification{Matched: mutation.MatchesScalar(value, want), Actual: formatValue(value)}
 		})
+}
+
+// loadSourcePrefab resolves a prefab GUID to its asset under project (via the
+// project's .meta files) and parses it. Only a .prefab source can be read: a
+// model (.fbx ...) instance's source has no YAML to validate against.
+func loadSourcePrefab(project, guid string) (string, []parser.Block, error) {
+	index, err := deps.BuildIndex(project)
+	if err != nil {
+		return "", nil, err
+	}
+	rel, ok := index[guid]
+	if !ok {
+		return "", nil, fmt.Errorf("SOURCE_PREFAB_NOT_FOUND guid=%s project=%s", guid, project)
+	}
+	if ext := strings.ToLower(filepath.Ext(rel)); ext != ".prefab" {
+		return "", nil, fmt.Errorf("UNSUPPORTED_SOURCE_PREFAB guid=%s source=%s kind=%s reason=not_a_prefab_asset", guid, rel, ext)
+	}
+	blocks, err := parser.ParseFile(filepath.Join(project, filepath.FromSlash(rel)))
+	if err != nil {
+		return "", nil, fmt.Errorf("SOURCE_PREFAB_UNREADABLE source=%s err=%v", rel, err)
+	}
+	return rel, blocks, nil
+}
+
+func findBlockByFileID(blocks []parser.Block, id int64) (parser.Block, bool) {
+	for _, block := range blocks {
+		if block.FileID == id {
+			return block, true
+		}
+	}
+	return parser.Block{}, false
 }
 
 // setScalar is the shared dry-run/write pipeline for asset and scene set:
 // pre_check -> plan -> temp_check -> (--write) atomic write + .bak -> re-read
 // verification -> final_check. blockedKV is appended to a BLOCKED first line.
-func (s *Service) setScalar(path string, args SetArgs, result SetResult, blockedKV string, planFn func([]byte, []parser.Block) (mutation.ScalarSetResult, error)) (SetResult, int) {
+func (s *Service) setScalar(path string, args SetArgs, result SetResult, blockedKV string, planFn func([]byte, []parser.Block) (mutation.ScalarSetResult, error), verify func(want string) setVerification) (SetResult, int) {
 	loaded, err := s.load(path)
 	if err != nil {
 		result.Status = "ERROR"
@@ -401,12 +494,13 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 	if !args.Write {
 		result.Status = "OK"
 		result.Body = fmt.Sprintf(
-			"DRY_RUN field=%s old=%s new=%s type_hint=%s changed=%d%s%s",
+			"DRY_RUN field=%s old=%s new=%s type_hint=%s changed=%d%s%s%s",
 			plan.Field,
 			plan.OldValue,
 			plan.NewValue,
 			plan.TypeHint,
 			boolToInt(plan.Changed),
+			plan.Detail,
 			checkSuffix(checks),
 			checkDetailLines(checks),
 		)
@@ -415,15 +509,16 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 	}
 
 	if !plan.Changed {
-		verification := s.verifySetValue(path, args, plan.VerifyValue)
+		verification := verify(plan.VerifyValue)
 		result.Status = "OK"
 		result.Body = fmt.Sprintf(
-			"OK field=%s old=%s new=%s type_hint=%s changed=%d verified=%d%s%s",
+			"OK field=%s old=%s new=%s type_hint=%s changed=%d%s verified=%d%s%s",
 			plan.Field,
 			plan.OldValue,
 			plan.NewValue,
 			plan.TypeHint,
 			boolToInt(plan.Changed),
+			plan.Detail,
 			boolToInt(verification.Matched),
 			checkSuffix(checks),
 			checkDetailLines(checks),
@@ -435,19 +530,20 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 	backupPath, writeErr := mutation.WriteWithBackup(path, plan.UpdatedData)
 	verification := setVerification{}
 	if writeErr == nil || writeCommitted(writeErr) {
-		verification = s.verifySetValue(path, args, plan.VerifyValue)
+		verification = verify(plan.VerifyValue)
 	}
 
 	if writeErr != nil {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf(
-			"ERROR WRITE_COMMITTED backup=%s field=%s old=%s new=%s type_hint=%s changed=%d verified=%d err=%v",
+			"ERROR WRITE_COMMITTED backup=%s field=%s old=%s new=%s type_hint=%s changed=%d%s verified=%d err=%v",
 			backupPath,
 			plan.Field,
 			plan.OldValue,
 			plan.NewValue,
 			plan.TypeHint,
 			boolToInt(plan.Changed),
+			plan.Detail,
 			boolToInt(verification.Matched),
 			writeErr,
 		)
@@ -460,13 +556,14 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 	if !verification.Matched {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf(
-			"ERROR WRITE_COMMITTED backup=%s field=%s old=%s new=%s type_hint=%s changed=%d verified=%d err=VERIFY_FAILED expected=%s actual=%s",
+			"ERROR WRITE_COMMITTED backup=%s field=%s old=%s new=%s type_hint=%s changed=%d%s verified=%d err=VERIFY_FAILED expected=%s actual=%s",
 			backupPath,
 			plan.Field,
 			plan.OldValue,
 			plan.NewValue,
 			plan.TypeHint,
 			boolToInt(plan.Changed),
+			plan.Detail,
 			0,
 			plan.NewValue,
 			verification.Actual,
@@ -478,13 +575,14 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 	if finalErr != nil {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf(
-			"ERROR WRITE_COMMITTED backup=%s field=%s old=%s new=%s type_hint=%s changed=%d verified=%d err=final re-read failed: %v",
+			"ERROR WRITE_COMMITTED backup=%s field=%s old=%s new=%s type_hint=%s changed=%d%s verified=%d err=final re-read failed: %v",
 			backupPath,
 			plan.Field,
 			plan.OldValue,
 			plan.NewValue,
 			plan.TypeHint,
 			boolToInt(plan.Changed),
+			plan.Detail,
 			boolToInt(verification.Matched),
 			finalErr,
 		)
@@ -494,13 +592,14 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 	if finalCheck.report.Blocking() {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf(
-			"ERROR WRITE_COMMITTED code=GRAPH_CHECK_FAILED phase=final_check backup=%s field=%s old=%s new=%s type_hint=%s changed=%d verified=%d%s",
+			"ERROR WRITE_COMMITTED code=GRAPH_CHECK_FAILED phase=final_check backup=%s field=%s old=%s new=%s type_hint=%s changed=%d%s verified=%d%s",
 			backupPath,
 			plan.Field,
 			plan.OldValue,
 			plan.NewValue,
 			plan.TypeHint,
 			boolToInt(plan.Changed),
+			plan.Detail,
 			boolToInt(verification.Matched),
 			checkDetailLines([]phaseCheck{finalCheck}),
 		)
@@ -511,13 +610,14 @@ func (s *Service) setScalar(path string, args SetArgs, result SetResult, blocked
 
 	result.Status = "OK"
 	result.Body = fmt.Sprintf(
-		"WRITE backup=%s field=%s old=%s new=%s type_hint=%s changed=%d verified=%d%s%s",
+		"WRITE backup=%s field=%s old=%s new=%s type_hint=%s changed=%d%s verified=%d%s%s",
 		backupPath,
 		plan.Field,
 		plan.OldValue,
 		plan.NewValue,
 		plan.TypeHint,
 		boolToInt(plan.Changed),
+		plan.Detail,
 		boolToInt(verification.Matched),
 		checkSuffix(checks),
 		checkDetailLines(checks),

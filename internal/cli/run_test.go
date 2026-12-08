@@ -1499,8 +1499,8 @@ func TestSceneSetRefusesPrefabInstanceAndStrippedTargets(t *testing.T) {
 		field string
 		want  string
 	}{
-		{"832575519", "m_ObjectHideFlags", "ERROR UNSUPPORTED_TARGET_CLASS fileID=832575519 class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications\n"},
-		{"832575520", "m_PrefabAsset.fileID", "ERROR STRIPPED_OBJECT_MUTATION_BLOCKED fileID=832575520 prefab_instance=832575519 reason=fields_live_in_source_prefab\n"},
+		{"832575519", "m_ObjectHideFlags", "ERROR UNSUPPORTED_TARGET_CLASS fileID=832575519 class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications hint=\"add --target <source fileID> --project DIR to set an override\"\n"},
+		{"832575520", "m_PrefabAsset.fileID", "ERROR STRIPPED_OBJECT_MUTATION_BLOCKED fileID=832575520 prefab_instance=832575519 reason=fields_live_in_source_prefab hint=\"add --project DIR to set it as a prefab override\"\n"},
 	}
 	for _, tc := range cases {
 		result := runCLI(t, "scene", "set", "testdata/scenes/unity6_sample_scene.unity", "--id", tc.id, "--field", tc.field, "--value", "1")
@@ -1598,6 +1598,128 @@ func TestSceneSetInfersFloatForTransformVectorMember(t *testing.T) {
 	father := runCLI(t, "scene", "set", scene, "--id", "330585546", "--field", "m_Father.fileID", "--value", "0")
 	if father.exitCode != 1 || father.stdout != "ERROR REFERENCE_FIELD_NOT_SETTABLE field=m_Father.fileID reason=object_reference_member\n" {
 		t.Fatalf("m_Father.fileID: exit=%d stdout=%q", father.exitCode, father.stdout)
+	}
+}
+
+// copyOverrideProject copies testdata/override/project (a scene holding a
+// Player prefab instance, and the Player prefab with its .meta) to a temp dir.
+func copyOverrideProject(t *testing.T) (project, scene string) {
+	t.Helper()
+	project = t.TempDir()
+	src := filepath.Join(repoRoot(t), "testdata", "override", "project")
+	err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(project, rel)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, 0o644)
+	})
+	if err != nil {
+		t.Fatalf("copy override project: %v", err)
+	}
+	return project, filepath.Join(project, "Assets", "Scenes", "Level.unity")
+}
+
+func TestSceneSetWritesPrefabOverrides(t *testing.T) {
+	project, scene := copyOverrideProject(t)
+	source := " source=Assets/Prefabs/Player.prefab"
+	checks := " pre_check=WARN temp_check=WARN final_check=WARN"
+
+	update := runCLI(t, "scene", "set", scene, "--id", "832575519", "--target", "3456789012345678901", "--field", "moveSpeed", "--value", "9", "--project", project, "--write")
+	wantUpdate := "WRITE backup=" + scene + ".bak~ field=moveSpeed old=7.5 new=9 type_hint=float changed=1 target=3456789012345678901 property=moveSpeed override=update" + source + " verified=1" + checks + "\n"
+	if update.exitCode != 0 || !strings.HasPrefix(update.stdout, wantUpdate) {
+		t.Fatalf("update: exit=%d stdout=%q stderr=%q", update.exitCode, update.stdout, update.stderr)
+	}
+
+	add := runCLI(t, "scene", "set", scene, "--id", "832575519", "--target", "3456789012345678901", "--field", "items.1.price", "--value", "20", "--project", project, "--write")
+	wantAdd := "WRITE backup=" + scene + ".bak~ field=items.1.price old=15 new=20 type_hint=int changed=1 target=3456789012345678901 property=items.Array.data[1].price override=add" + source + " verified=1" + checks + "\n"
+	if add.exitCode != 0 || !strings.HasPrefix(add.stdout, wantAdd) {
+		t.Fatalf("add: exit=%d stdout=%q stderr=%q", add.exitCode, add.stdout, add.stderr)
+	}
+
+	// A stripped block names its instance and source object itself.
+	stripped := runCLI(t, "scene", "set", scene, "--id", "832575520", "--field", "m_LocalPosition.y", "--value", "1.5", "--project", project)
+	wantStripped := "DRY_RUN field=m_LocalPosition.y old=0 new=1.5 type_hint=float changed=1 target=5678901234567890123 property=m_LocalPosition.y override=update" + source + " pre_check=WARN temp_check=WARN\n"
+	if stripped.exitCode != 0 || !strings.HasPrefix(stripped.stdout, wantStripped) {
+		t.Fatalf("stripped: exit=%d stdout=%q", stripped.exitCode, stripped.stdout)
+	}
+
+	inspect := runCLI(t, "scene", "inspect", scene, "--id", "832575519")
+	for _, line := range []string{
+		"OVERRIDE target=3456789012345678901 property=moveSpeed value=9\n",
+		"OVERRIDE target=3456789012345678901 property=items.Array.data[1].price value=20\n",
+	} {
+		if !strings.Contains(inspect.stdout, line) {
+			t.Fatalf("inspect after writes missing %q:\n%s", line, inspect.stdout)
+		}
+	}
+	if !strings.Contains(inspect.stdout, " overrides=6\n") {
+		t.Fatalf("inspect override count:\n%s", inspect.stdout)
+	}
+}
+
+func TestSceneSetPrefabOverrideGating(t *testing.T) {
+	project, scene := copyOverrideProject(t)
+	cases := []struct {
+		args   []string
+		exit   int
+		stdout string
+		stderr string
+	}{
+		{[]string{"--id", "832575519", "--target", "3456789012345678901", "--field", "moveSpeed", "--value", "1"}, 1,
+			"ERROR set requires --project with --target (the source prefab is resolved under it)\n", ""},
+		{[]string{"--id", "832575519", "--field", "moveSpeed", "--value", "1", "--project", project}, 1,
+			"ERROR OVERRIDE_TARGET_REQUIRED fileID=832575519 hint=\"pass --target <fileID of the object in the source prefab>\"\n", ""},
+		{[]string{"--id", "832575519", "--target", "0", "--field", "moveSpeed", "--value", "1", "--project", project}, 2,
+			"", "ERROR set requires non-zero --target\n"},
+		{[]string{"--id", "832575519", "--target", "3456789012345678901", "--field", "weapon.fileID", "--value", "1", "--project", project}, 1,
+			"ERROR REFERENCE_FIELD_NOT_SETTABLE field=weapon.fileID reason=object_reference_member\n", ""},
+		{[]string{"--id", "832575519", "--target", "3456789012345678901", "--field", "moveSpeed", "--value", "1", "--project", t.TempDir()}, 1,
+			"ERROR SOURCE_PREFAB_NOT_FOUND guid=9f8e7d6c5b4a39281706f5e4d3c2b1a0 project=", ""},
+	}
+	for _, tc := range cases {
+		got := runCLI(t, append([]string{"scene", "set", scene}, tc.args...)...)
+		if got.exitCode != tc.exit || !strings.HasPrefix(got.stdout, tc.stdout) || got.stderr != tc.stderr {
+			t.Errorf("%v: exit=%d stdout=%q stderr=%q", tc.args, got.exitCode, got.stdout, got.stderr)
+		}
+	}
+
+	notScene := runCLI(t, "asset", "set", "testdata/assets/item_database.asset", "--field", "moveSpeed", "--value", "1", "--target", "5")
+	if notScene.exitCode != 2 || notScene.stderr != "ERROR set does not accept --target\n" {
+		t.Fatalf("asset --target: exit=%d stderr=%q", notScene.exitCode, notScene.stderr)
+	}
+}
+
+func TestPrefabInstancesAreVisibleToQueryInspectAndSummarize(t *testing.T) {
+	scene := "testdata/scenes/unity6_sample_scene.unity"
+
+	summary := runCLI(t, "scene", "summarize", scene)
+	if summary.stdout != "OK SCENE file="+scene+" game_objects=2 components=14 unknown=0 prefab_instances=1\n" {
+		t.Fatalf("summarize: %q", summary.stdout)
+	}
+
+	query := runCLI(t, "scene", "query", scene, "--name", "Player")
+	if query.exitCode != 0 || query.stdout != "FOUND fileID=832575519 type=PrefabInstance name=\"Player\" source_guid=9f8e7d6c5b4a39281706f5e4d3c2b1a0\n" {
+		t.Fatalf("query: exit=%d stdout=%q", query.exitCode, query.stdout)
+	}
+
+	inspect := runCLI(t, "scene", "inspect", scene, "--id", "832575519")
+	want := "OK component=PrefabInstance fileID=832575519 fields=m_Modification,m_ObjectHideFlags,m_SourcePrefab,serializedVersion source_guid=9f8e7d6c5b4a39281706f5e4d3c2b1a0 parent=0 overrides=5\n" +
+		"OVERRIDE target=1234567890123456789 property=m_Name value=Player\n" +
+		"OVERRIDE target=5678901234567890123 property=m_LocalPosition.x value=2\n" +
+		"OVERRIDE target=5678901234567890123 property=m_LocalPosition.y value=0\n" +
+		"OVERRIDE target=5678901234567890123 property=m_LocalPosition.z value=0\n" +
+		"OVERRIDE target=3456789012345678901 property=moveSpeed value=7.5\n"
+	if inspect.exitCode != 0 || inspect.stdout != want {
+		t.Fatalf("inspect:\n got: %q\nwant: %q", inspect.stdout, want)
 	}
 }
 

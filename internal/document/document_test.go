@@ -3,6 +3,7 @@ package document
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Kubonsang/unity-ctx/internal/parser"
@@ -192,5 +193,43 @@ func TestResolveFieldIndexesLists(t *testing.T) {
 		if ok != tc.ok || (ok && got != tc.want) {
 			t.Errorf("ResolveField(%q) = %#v, %v; want %#v, %v", tc.path, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestPrefabInstancesAreIndexedByTheirNameOverrides(t *testing.T) {
+	input := []byte("%YAML 1.1\n" +
+		"--- !u!1 &10\nGameObject:\n  m_Name: Enemy\n" +
+		"--- !u!1001 &20\nPrefabInstance:\n" +
+		"  m_Modification:\n    m_Modifications:\n" +
+		"    - target: {fileID: 1, guid: 0123456789abcdef0123456789abcdef, type: 3}\n" +
+		"      propertyPath: m_Name\n      value: Boss\n      objectReference: {fileID: 0}\n" +
+		"    - target: {fileID: 2, guid: 0123456789abcdef0123456789abcdef, type: 3}\n" +
+		"      propertyPath: m_Name\n      value: Enemy\n      objectReference: {fileID: 0}\n" +
+		"    - target: {fileID: 3, guid: 0123456789abcdef0123456789abcdef, type: 3}\n" +
+		"      propertyPath: m_Material\n      value: \n      objectReference: {fileID: 2100000, guid: fedcba9876543210fedcba9876543210, type: 2}\n" +
+		"  m_SourcePrefab: {fileID: 100100000, guid: 0123456789abcdef0123456789abcdef, type: 3}\n")
+	blocks, err := parser.Parse(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := Build(blocks)
+
+	boss, err := doc.FindUniqueByName("Boss")
+	if err != nil || boss.FileID != 20 {
+		t.Fatalf("FindUniqueByName(Boss) = %d, %v", boss.FileID, err)
+	}
+	if _, err := doc.FindUniqueByName("Enemy"); err == nil || !strings.Contains(err.Error(), "AMBIGUOUS_NAME") {
+		t.Fatalf("a GameObject and an instance both named Enemy must be ambiguous, got %v", err)
+	}
+	if names := PrefabInstanceNames(boss); strings.Join(names, ",") != "Boss,Enemy" {
+		t.Fatalf("names = %v", names)
+	}
+	overrides := PrefabInstanceOverrides(boss)
+	if len(overrides) != 3 || overrides[2].RefFileID != 2100000 || overrides[2].RefGUID != "fedcba9876543210fedcba9876543210" ||
+		overrides[0].TargetID != 1 || overrides[0].TargetGUID != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("overrides = %+v", overrides)
+	}
+	if got := PrefabInstanceSourceGUID(boss); got != "0123456789abcdef0123456789abcdef" {
+		t.Fatalf("source guid = %s", got)
 	}
 }

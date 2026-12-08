@@ -109,6 +109,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	geometry := flagSet.String("geometry", "", "")
 	contracts := flagSet.String("contracts", "", "")
 	asType := flagSet.String("as", "", "")
+	target := flagSet.Int64("target", 0, "")
 
 	if err := flagSet.Parse(args[3:]); err != nil {
 		_, _ = fmt.Fprintf(stderr, "ERROR %v\n", err)
@@ -133,6 +134,16 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	if command != "set" && seenFlags["as"] {
 		_, _ = fmt.Fprintf(stderr, "ERROR %s does not accept --as\n", command)
+		return 2
+	}
+	// scene set takes --project (and --target) to set a prefab override.
+	sceneSetOverride := command == "set" && namespace == "scene"
+	if seenFlags["target"] && !sceneSetOverride {
+		_, _ = fmt.Fprintf(stderr, "ERROR %s does not accept --target\n", command)
+		return 2
+	}
+	if seenFlags["target"] && *target == 0 {
+		_, _ = io.WriteString(stderr, "ERROR set requires non-zero --target\n")
 		return 2
 	}
 	if command == "set" && (!mutation.ValidAs(*asType) || (seenFlags["as"] && *asType == "")) {
@@ -177,7 +188,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "ERROR %s does not accept --mode, --scenes, or --prefabs\n", command)
 		return 2
 	}
-	if command != "scan" && command != "impact" && command != "suggest" && command != "patch" && command != "deps" && command != "apply" && !(command == "set" && namespace == "prefab") && anyFlagVisited(seenFlags, "mode", "project", "scenes", "prefabs") {
+	if command != "scan" && command != "impact" && command != "suggest" && command != "patch" && command != "deps" && command != "apply" && !(command == "set" && namespace == "prefab") && (anyFlagVisited(seenFlags, "mode", "scenes", "prefabs") || (seenFlags["project"] && !sceneSetOverride)) {
 		_, _ = fmt.Fprintf(stderr, "ERROR %s does not accept --mode, --project, --scenes, or --prefabs\n", command)
 		return 2
 	}
@@ -1044,6 +1055,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			Field:     *field,
 			Value:     *value,
 			As:        *asType,
+			HasTarget: seenFlags["target"],
+			Target:    *target,
 			Project:   *project,
 			AckImpact: *ackImpact,
 			Write:     *writeFlag,

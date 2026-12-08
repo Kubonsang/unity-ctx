@@ -28,6 +28,7 @@ cause, do not bypass it by touching the YAML.
 | Resolve a prefab GUID | `meta guid <prefab> --project .` | no |
 | Blast radius of a prefab | `prefab impact <prefab> --project .` | no |
 | Change a field (asset/prefab/scene) | `<ns> set <file> --id N --field F --value V` | no |
+| Change a value on a prefab instance in a scene | `scene set <file> --id INSTANCE --target N --field F --value V --project .` | no |
 | Move a scene object | `scene reposition <file> --id N --position x,y,z` | no |
 | Reparent a scene object | `scene patch --op reparent --id T --new-parent P` → `diff` → `apply` | no |
 | Delete a scene object | `scene patch --op delete --id G [--cascade]` → `diff` → `apply --project .` | no |
@@ -121,8 +122,13 @@ unity-ctx prefab set Enemy.prefab --project . --id 11400000 --field moveSpeed --
   declaration and retry with `--as float|bool|int|string`. Never guess.
   Members of Color, Vector4/Quaternion and Transform/RectTransform vectors are
   known floats and need no `--as`.
-- `scene set` needs `--id` and refuses stripped blocks and `PrefabInstance`
-  (their fields live in the source prefab / `m_Modifications`).
+- `scene set` needs `--id`. Objects inside a prefab instance are changed as
+  overrides: find the instance (`scene query --name Player` → `type=PrefabInstance`),
+  list its overrides (`scene inspect --id <instance>` → `OVERRIDE target=...`),
+  find the target's fileID in the source prefab (`prefab query`/`inspect` on the
+  file `scene deps --project .` resolves `source_guid` to), then
+  `scene set --id <instance> --target <fileID> --field F --value V --project .`.
+  A stripped block id needs no `--target`.
 - Object references are never set field by field: `m_Script.guid`,
   `m_Father.fileID` → `REFERENCE_FIELD_NOT_SETTABLE`. Use `scene patch`
   (reparent/delete/place) for hierarchy changes.

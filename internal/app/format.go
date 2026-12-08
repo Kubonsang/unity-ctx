@@ -400,37 +400,99 @@ func formatInspectBlock(block parser.Block, view core.View) string {
 		return fmt.Sprintf("OK component=%s fileID=%d", block.TypeName, block.FileID)
 	}
 	if view == core.ViewDetail {
-		return base + " classID=" + strconv.Itoa(block.ClassID)
+		base += " classID=" + strconv.Itoa(block.ClassID)
+	}
+	if block.ClassID == document.PrefabInstanceClassID {
+		base += formatPrefabInstanceOverrides(block)
 	}
 	return base
 }
 
+// formatPrefabInstanceOverrides renders what a PrefabInstance changes on its
+// source prefab: its source GUID, scene parent and override count on the
+// header, then one OVERRIDE line per m_Modifications entry. The value is the
+// last key on the line so that a value containing spaces stays unambiguous.
+func formatPrefabInstanceOverrides(block parser.Block) string {
+	overrides := document.PrefabInstanceOverrides(block)
+	var b strings.Builder
+	fmt.Fprintf(&b, " source_guid=%s", document.PrefabInstanceSourceGUID(block))
+	if parent, ok := document.ResolveField(block.Fields, "m_Modification.m_TransformParent.fileID"); ok {
+		if id, ok := parser.AsInt64(parent); ok {
+			fmt.Fprintf(&b, " parent=%d", id)
+		}
+	}
+	fmt.Fprintf(&b, " overrides=%d", len(overrides))
+	for _, list := range []struct{ key, path string }{
+		{"removed_components", "m_Modification.m_RemovedComponents"},
+		{"removed_game_objects", "m_Modification.m_RemovedGameObjects"},
+		{"added_game_objects", "m_Modification.m_AddedGameObjects"},
+		{"added_components", "m_Modification.m_AddedComponents"},
+	} {
+		if value, ok := document.ResolveField(block.Fields, list.path); ok {
+			if items, ok := value.([]any); ok && len(items) > 0 {
+				fmt.Fprintf(&b, " %s=%d", list.key, len(items))
+			}
+		}
+	}
+	for _, o := range overrides {
+		fmt.Fprintf(&b, "\nOVERRIDE target=%d property=%s", o.TargetID, o.PropertyPath)
+		if o.RefFileID != 0 {
+			fmt.Fprintf(&b, " ref_file_id=%d", o.RefFileID)
+			if o.RefGUID != "" {
+				fmt.Fprintf(&b, " ref_guid=%s", o.RefGUID)
+			}
+			continue
+		}
+		fmt.Fprintf(&b, " value=%s", formatValue(o.Value))
+	}
+	return b.String()
+}
+
 func formatSummarizeBody(namespace, path string, view core.View, blocks []parser.Block, gameObjects, components, unknown int) string {
 	namespace = strings.ToUpper(namespace)
+
+	// Objects inside a prefab instance have no GameObject block in the file,
+	// so game_objects alone undercounts a scene built from prefabs.
+	instances := ""
+	if count := countPrefabInstances(blocks); count > 0 {
+		instances = fmt.Sprintf(" prefab_instances=%d", count)
+	}
 
 	switch view {
 	case core.ViewTiny:
 		return fmt.Sprintf("OK %s file=%s blocks=%d", namespace, path, len(blocks))
 	case core.ViewDetail:
 		return fmt.Sprintf(
-			"OK %s file=%s game_objects=%d components=%d unknown=%d block_fileIDs=%s",
+			"OK %s file=%s game_objects=%d components=%d unknown=%d%s block_fileIDs=%s",
 			namespace,
 			path,
 			gameObjects,
 			components,
 			unknown,
+			instances,
 			joinBlockFileIDs(blocks),
 		)
 	default:
 		return fmt.Sprintf(
-			"OK %s file=%s game_objects=%d components=%d unknown=%d",
+			"OK %s file=%s game_objects=%d components=%d unknown=%d%s",
 			namespace,
 			path,
 			gameObjects,
 			components,
 			unknown,
+			instances,
 		)
 	}
+}
+
+func countPrefabInstances(blocks []parser.Block) int {
+	count := 0
+	for _, block := range blocks {
+		if block.ClassID == document.PrefabInstanceClassID {
+			count++
+		}
+	}
+	return count
 }
 
 func formatBenchBody(result bench.Result) string {
@@ -493,6 +555,14 @@ func formatFoundBlock(block parser.Block, view core.View) string {
 	if name, ok := block.Fields["m_Name"].(string); ok && name != "" {
 		builder.WriteString(" name=")
 		builder.WriteString(strconv.Quote(name))
+	}
+	if block.ClassID == document.PrefabInstanceClassID {
+		if names := document.PrefabInstanceNames(block); len(names) == 1 {
+			builder.WriteString(" name=")
+			builder.WriteString(strconv.Quote(names[0]))
+		}
+		builder.WriteString(" source_guid=")
+		builder.WriteString(document.PrefabInstanceSourceGUID(block))
 	}
 
 	if view == core.ViewDetail {

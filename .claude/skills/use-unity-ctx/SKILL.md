@@ -77,7 +77,19 @@ unity-ctx scene set Stage01.unity --id 410087040 --field m_Intensity --value 3  
 unity-ctx scene set Stage01.unity --id 410087040 --field m_Color.g --value 0.8 --write
 ```
 
-- stripped 블록과 `PrefabInstance`는 거부된다(값이 원본 프리팹/`m_Modifications`에 있음).
+- 씬 대부분의 오브젝트는 프리팹 인스턴스다. 인스턴스 안의 값은 **override**로 수정한다:
+
+```bash
+unity-ctx scene query Level.unity --name Player          # FOUND fileID=832575519 type=PrefabInstance ... source_guid=...
+unity-ctx scene inspect Level.unity --id 832575519       # OVERRIDE target=... property=... value=... 목록
+unity-ctx scene deps Level.unity --project .             # source_guid → 원본 프리팹 경로
+unity-ctx prefab query Assets/Prefabs/Player.prefab --type MonoBehaviour   # target fileID 확보
+unity-ctx scene set Level.unity --id 832575519 --target <fileID> --field moveSpeed --value 9 --project .
+```
+
+  - 원본 프리팹에서 target·필드·타입을 검증한 뒤 기존 override는 값만 수정(`override=update`), 없으면 항목 추가(`override=add`).
+  - stripped 블록 id는 인스턴스와 target이 정해져 있어 `--target` 없이 `--project`만 준다.
+  - `--project` 없이 stripped 블록/`PrefabInstance`를 set하면 거부된다(hint 포함).
 - 오브젝트 참조 멤버(`m_Script.guid`, `m_Father.fileID`)는 set으로 바꿀 수 없다 → 계층 변경은 `scene patch`(reparent/delete) 사용.
 
 ### 프리팹 수정

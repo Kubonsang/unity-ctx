@@ -22,6 +22,9 @@ type ScalarSetResult struct {
 	// 0/1 field, which is written as 0/1).
 	VerifyValue string
 	UpdatedData []byte
+	// Detail is extra " key=value" pairs for the summary line (a prefab
+	// override reports its target, property path, action, and source).
+	Detail string
 }
 
 // planScalarSet is the namespace-independent core of every set: resolve the

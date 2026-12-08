@@ -34,7 +34,7 @@ var commandSpecs = map[string]commandSpec{
 	"bench":        {"token-reduction metrics (raw vs summarize vs context-pack)", "[--task T] [--json]"},
 	"index":        {"write a block-index snapshot", "--out FILE [--json]"},
 	"impact":       {"scenes/prefabs that reference a prefab (prefab namespace)", "--project DIR [--scenes a,b] [--json]"},
-	"set":          {"set a field; dry-run first, --write to commit", "--field F --value V [--as int|float|bool|string] [--id N] [--write]  (scene: --id N; prefab: --project DIR --id N --ack-impact) [--json]"},
+	"set":          {"set a field; dry-run first, --write to commit", "--field F --value V [--as int|float|bool|string] [--id N] [--write]  (scene: --id N; prefab override: --id INSTANCE --target N --project DIR; prefab: --project DIR --id N --ack-impact) [--json]"},
 	"reposition":   {"set a Transform's m_LocalPosition; dry-run first, --write to commit (scene)", "--id N --position x,y,z [--write] [--json]"},
 	"scan":         {"generate a bounds manifest via the Unity Editor (scene)", "--mode editor --project DIR --out FILE [--prefabs a,b] [--geometry detailed] [--contracts DIR] [--json]"},
 	"check":        {"placement overlap/contact check against a manifest (scene)", "--manifest FILE --prefab P --position x,y,z [--rotation x,y,z,w] [--surface-id ID --contact KIND | --contact-surfaces requirement-id=surface-id,...] [--json]"},
