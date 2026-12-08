@@ -152,10 +152,24 @@ func (n *scriptNames) listAnnotation(blocks []parser.Block) string {
 	return " scripts=" + strings.Join(labels, ",")
 }
 
+// builtinTypeNames are Unity built-in class names an agent commonly asks for.
+// They only silence notFoundHint: a missing GameObject is not a script that
+// --project would name. It is not a class table and resolves nothing.
+var builtinTypeNames = map[string]bool{
+	"GameObject": true, "Transform": true, "RectTransform": true, "MonoBehaviour": true,
+	"PrefabInstance": true, "Camera": true, "Light": true, "MeshFilter": true,
+	"MeshRenderer": true, "SkinnedMeshRenderer": true, "SpriteRenderer": true,
+	"Rigidbody": true, "Rigidbody2D": true, "BoxCollider": true, "SphereCollider": true,
+	"CapsuleCollider": true, "MeshCollider": true, "BoxCollider2D": true,
+	"CircleCollider2D": true, "Animator": true, "AudioSource": true, "AudioListener": true,
+	"Canvas": true, "CanvasRenderer": true, "CanvasGroup": true, "ParticleSystem": true,
+	"Material": true, "Mesh": true, "Texture2D": true, "AnimationClip": true,
+}
+
 // notFoundHint explains, outside a project, why a script name found nothing:
 // the file has scripts, but they can only be named inside a Unity project.
 func (n *scriptNames) notFoundHint(blocks []parser.Block, name string) string {
-	if n == nil || n.root != "" {
+	if n == nil || n.root != "" || builtinTypeNames[name] {
 		return ""
 	}
 	hasScripts := false

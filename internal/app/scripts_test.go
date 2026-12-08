@@ -101,4 +101,7 @@ func TestScriptNamesAnnotations(t *testing.T) {
 	if got := outside.notFoundHint(all, "Transform"); got != "" {
 		t.Errorf("a Unity type present in the file needs no hint, got %q", got)
 	}
+	if got := outside.notFoundHint(all, "GameObject"); got != "" {
+		t.Errorf("a built-in Unity type absent from the file is not a script, got hint %q", got)
+	}
 }

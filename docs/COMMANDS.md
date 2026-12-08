@@ -84,6 +84,8 @@ Every write command (`asset set`, `prefab set`, `scene set`, `scene reposition`,
 - finding lines (`ERROR code=...` / `WARN code=...`) that differ only in
   `file_id` are collapsed into one line:
   `WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,3,... [more=N] message="..."`.
+  `count` is the number of findings and `file_ids` lists each distinct fileID
+  once (four findings in one block read `count=4 file_ids=1000`).
   A collapsed `WARN` lists at most 10 fileIDs (`more=` counts the rest); a
   collapsed `ERROR` always lists every fileID. A single finding keeps its
   `file_id=` form. `--json` payloads still carry every finding individually.
@@ -201,7 +203,9 @@ not unpacked into `Library/` yet (open the project in Unity once). `MISSING`
 means `m_Script` is `{fileID: 0}`. A stripped prefab component carries no
 `m_Script` and gets no annotation; query the source prefab instead.
 
-Outside a project, a name that matches nothing in a file with scripts says so:
+Outside a project, a name that matches nothing in a file with scripts says so
+(common built-in class names such as `GameObject` or `Camera` get no hint — they
+are not scripts):
 
 ```text
 ERROR NOT_FOUND type=PlayerController hint="scripts match by name only inside a Unity project; pass --project DIR"

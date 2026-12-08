@@ -200,6 +200,21 @@ func TestFindingLinesCollapsesFindingsDifferingOnlyByFileID(t *testing.T) {
 	}
 }
 
+func TestFindingLinesListsRepeatedFileIDOnce(t *testing.T) {
+	// One block with four tab-indented lines yields four findings on the same
+	// fileID: count keeps the number of findings, file_ids names the block once.
+	report := Report{Status: StatusWarn}
+	for i := 0; i < 4; i++ {
+		report.Findings = append(report.Findings, Finding{Severity: StatusWarn, Code: "TAB_INDENT", Detail: `file_id=1000 message="tab"`})
+	}
+	report.Findings = append(report.Findings, Finding{Severity: StatusWarn, Code: "TAB_INDENT", Detail: `file_id=2000 message="tab"`})
+	got := strings.Join(report.FindingLines(), "\n")
+	want := `WARN code=TAB_INDENT count=5 file_ids=1000,2000 message="tab"`
+	if got != want {
+		t.Fatalf("FindingLines mismatch:\ngot  %q\nwant %q", got, want)
+	}
+}
+
 func TestFindingLinesNeverElidesErrorFileIDs(t *testing.T) {
 	report := Report{Status: StatusError}
 	var ids []string

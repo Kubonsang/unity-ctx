@@ -6,6 +6,7 @@ package safety
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	fgcheck "github.com/Kubonsang/unity-fileid-graph/pkg/check"
@@ -89,6 +90,9 @@ var fileIDDetail = regexp.MustCompile(`(?:^| )file_id=(-?\d+)`)
 //
 //	WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,3,... message="..."
 //
+// count is the number of findings; file_ids lists each distinct fileID once,
+// so four TAB_INDENT findings in one block read "count=4 file_ids=1000".
+//
 // A stock Unity scene has a Camera, Light, render settings, PrefabInstances...
 // that the kernel does not model, each reported as UNKNOWN_CLASS_ID; listed
 // one per line per phase they flooded every write's output with hundreds of
@@ -98,6 +102,7 @@ func (r Report) FindingLines() []string {
 	type group struct {
 		severity, code, rest string
 		ids                  []string
+		count                int
 		single               string
 	}
 	var groups []*group
@@ -120,12 +125,15 @@ func (r Report) FindingLines() []string {
 			byKey[key] = g
 			groups = append(groups, g)
 		}
-		g.ids = append(g.ids, f.Detail[match[2]:match[3]])
+		g.count++
+		if id := f.Detail[match[2]:match[3]]; !slices.Contains(g.ids, id) {
+			g.ids = append(g.ids, id)
+		}
 	}
 
 	lines := make([]string, 0, len(groups))
 	for _, g := range groups {
-		if len(g.ids) <= 1 {
+		if g.count <= 1 {
 			lines = append(lines, g.single)
 			continue
 		}
@@ -135,7 +143,7 @@ func (r Report) FindingLines() []string {
 			more = len(ids) - maxGroupedWarnIDs
 			ids = ids[:maxGroupedWarnIDs]
 		}
-		line := fmt.Sprintf("%s code=%s count=%d file_ids=%s", g.severity, g.code, len(g.ids), strings.Join(ids, ","))
+		line := fmt.Sprintf("%s code=%s count=%d file_ids=%s", g.severity, g.code, g.count, strings.Join(ids, ","))
 		if more > 0 {
 			line += fmt.Sprintf(" more=%d", more)
 		}

@@ -58,7 +58,7 @@ func itoa(v int64) string {
 func TestScanInboundFindsCrossFileRefAndExcludesSelf(t *testing.T) {
 	root := t.TempDir()
 	writeAsset(t, root, "A.unity", guidA, targetScene())
-	writeAsset(t, root, "B.unity", guidB, refFile(4001, guidA, guidB)) // references A's 4001
+	writeAsset(t, root, "B.unity", guidB, refFile(4001, guidA, guidB))  // references A's 4001
 	writeAsset(t, root, "C.prefab", guidC, refFile(4001, guidD, guidC)) // references a DIFFERENT guid
 
 	res, err := ScanInbound(Request{
