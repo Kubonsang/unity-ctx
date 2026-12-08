@@ -289,7 +289,7 @@ func (s *Service) Set(namespace, path string, view core.View, jsonOut bool, args
 		},
 	}
 
-	if namespace != "asset" && namespace != "prefab" {
+	if namespace != "asset" && namespace != "prefab" && namespace != "scene" {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf("ERROR set not implemented for namespace=%s", namespace)
 		return result, 1
@@ -310,8 +310,11 @@ func (s *Service) Set(namespace, path string, view core.View, jsonOut bool, args
 		return result, 1
 	}
 
-	if namespace == "asset" {
+	switch namespace {
+	case "asset":
 		return s.setAsset(path, args, result)
+	case "scene":
+		return s.setScene(path, args, result)
 	}
 	return s.setPrefab(path, jsonOut, args, result)
 }
@@ -323,6 +326,45 @@ func (s *Service) Set(namespace, path string, view core.View, jsonOut bool, args
 var readFinalState = os.ReadFile
 
 func (s *Service) setAsset(path string, args SetArgs, result SetResult) (SetResult, int) {
+	return s.setScalar(path, args, result, fmt.Sprintf(" file=%s field=%s", path, args.Field),
+		func(data []byte, blocks []parser.Block) (mutation.ScalarSetResult, error) {
+			return mutation.PlanAssetSet(data, blocks, mutation.AssetSetRequest{
+				Path:    path,
+				HasID:   args.HasID,
+				ID:      args.ID,
+				Field:   args.Field,
+				Value:   args.Value,
+				Rewrite: true,
+			})
+		})
+}
+
+// setScene writes one scalar field of a plain scene block, by fileID. Scene
+// objects are not referenced from other files by fileID+GUID the way prefab
+// assets are, so there is no impact scan or --ack-impact step; stripped blocks
+// and PrefabInstance overrides are refused by the planner.
+func (s *Service) setScene(path string, args SetArgs, result SetResult) (SetResult, int) {
+	if !args.HasID {
+		result.Status = "ERROR"
+		result.Body = "ERROR set requires --id"
+		return result, 1
+	}
+	return s.setScalar(path, args, result, fmt.Sprintf(" file=%s id=%d field=%s", path, args.ID, args.Field),
+		func(data []byte, blocks []parser.Block) (mutation.ScalarSetResult, error) {
+			return mutation.PlanSceneSet(data, blocks, mutation.SceneSetRequest{
+				Path:    path,
+				ID:      args.ID,
+				Field:   args.Field,
+				Value:   args.Value,
+				Rewrite: true,
+			})
+		})
+}
+
+// setScalar is the shared dry-run/write pipeline for asset and scene set:
+// pre_check -> plan -> temp_check -> (--write) atomic write + .bak -> re-read
+// verification -> final_check. blockedKV is appended to a BLOCKED first line.
+func (s *Service) setScalar(path string, args SetArgs, result SetResult, blockedKV string, planFn func([]byte, []parser.Block) (mutation.ScalarSetResult, error)) (SetResult, int) {
 	loaded, err := s.load(path)
 	if err != nil {
 		result.Status = "ERROR"
@@ -333,19 +375,12 @@ func (s *Service) setAsset(path string, args SetArgs, result SetResult) (SetResu
 	preCheck := phaseCheck{phase: safety.PhasePre, report: safety.CheckBytes(loaded.data)}
 	if preCheck.report.Blocking() {
 		result.Status = "BLOCKED"
-		result.Body = blockedBody(fmt.Sprintf(" file=%s field=%s", path, args.Field), preCheck)
+		result.Body = blockedBody(blockedKV, preCheck)
 		result.Safety = newSafetyPayload([]phaseCheck{preCheck})
 		return result, ExitBlocked
 	}
 
-	plan, err := mutation.PlanAssetSet(loaded.data, loaded.blocks, mutation.AssetSetRequest{
-		Path:    path,
-		HasID:   args.HasID,
-		ID:      args.ID,
-		Field:   args.Field,
-		Value:   args.Value,
-		Rewrite: true,
-	})
+	plan, err := planFn(loaded.data, loaded.blocks)
 	if err != nil {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf("ERROR %v", err)
@@ -355,7 +390,7 @@ func (s *Service) setAsset(path string, args SetArgs, result SetResult) (SetResu
 	tempCheck := phaseCheck{phase: safety.PhaseTemp, report: safety.CheckBytes(plan.UpdatedData)}
 	if tempCheck.report.Blocking() {
 		result.Status = "BLOCKED"
-		result.Body = blockedBody(fmt.Sprintf(" file=%s field=%s", path, args.Field), tempCheck)
+		result.Body = blockedBody(blockedKV, tempCheck)
 		result.Safety = newSafetyPayload([]phaseCheck{preCheck, tempCheck})
 		return result, ExitBlocked
 	}

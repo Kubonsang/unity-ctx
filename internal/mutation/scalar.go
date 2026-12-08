@@ -5,8 +5,55 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Kubonsang/unity-ctx/internal/document"
 	"github.com/Kubonsang/unity-ctx/internal/parser"
 )
+
+// ScalarSetResult is the plan for one scalar field write (asset, prefab, or
+// scene set): the old and new rendered values and the candidate bytes.
+type ScalarSetResult struct {
+	Field       string
+	OldValue    string
+	NewValue    string
+	TypeHint    string
+	Changed     bool
+	UpdatedData []byte
+}
+
+// planScalarSet is the namespace-independent core of every set: resolve the
+// field on the already-chosen target block, coerce the new value to the old
+// value's type, and (when rewrite is set) produce the candidate bytes.
+func planScalarSet(input []byte, target parser.Block, field, value string, rewrite bool) (ScalarSetResult, error) {
+	oldValue, ok := document.ResolveField(target.Fields, field)
+	if !ok {
+		return ScalarSetResult{}, fmt.Errorf("FIELD_NOT_FOUND field=%s", field)
+	}
+
+	newScalar, typeHint, changed, err := coerceScalar(oldValue, value)
+	if err != nil {
+		return ScalarSetResult{}, err
+	}
+
+	updated := cloneBytes(input)
+	if !changed {
+		newScalar = renderedScalarValue(input, target, field, formatValue(oldValue))
+	}
+	if rewrite && changed {
+		updated, err = rewriteScalarField(input, target, field, newScalar)
+		if err != nil {
+			return ScalarSetResult{}, err
+		}
+	}
+
+	return ScalarSetResult{
+		Field:       field,
+		OldValue:    formatValue(oldValue),
+		NewValue:    newScalar,
+		TypeHint:    typeHint,
+		Changed:     changed,
+		UpdatedData: updated,
+	}, nil
+}
 
 func coerceScalar(oldValue any, raw string) (string, string, bool, error) {
 	value := strings.TrimSpace(raw)

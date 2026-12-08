@@ -297,16 +297,20 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		_, _ = io.WriteString(stderr, "ERROR get does not accept --task, --focus, or --max-tokens\n")
 		return 2
 	}
-	if command == "set" && namespace != "asset" && namespace != "prefab" {
+	if command == "set" && namespace != "asset" && namespace != "prefab" && namespace != "scene" {
 		_, _ = fmt.Fprintf(stderr, "ERROR set not implemented for namespace=%s\n", namespace)
 		return 2
 	}
-	if command == "set" && namespace == "asset" && anyFlagVisited(seenFlags, "name", "type", "component", "out", "task", "focus", "max-tokens") {
+	if command == "set" && (namespace == "asset" || namespace == "scene") && anyFlagVisited(seenFlags, "name", "type", "component", "out", "task", "focus", "max-tokens") {
 		_, _ = io.WriteString(stderr, "ERROR set does not accept --name, --type, --component, --out, --task, --focus, or --max-tokens\n")
 		return 2
 	}
-	if command == "set" && namespace == "asset" && seenFlags["ack-impact"] {
+	if command == "set" && (namespace == "asset" || namespace == "scene") && seenFlags["ack-impact"] {
 		_, _ = io.WriteString(stderr, "ERROR set does not accept --ack-impact\n")
+		return 2
+	}
+	if command == "set" && namespace == "scene" && !seenFlags["id"] {
+		_, _ = io.WriteString(stderr, "ERROR set requires --id\n")
 		return 2
 	}
 	if command == "set" && namespace == "prefab" && anyFlagVisited(seenFlags, "name", "type", "component", "out", "task", "focus", "max-tokens", "scenes", "mode", "prefabs", "manifest", "prefab", "position", "op", "prefab-guid", "patch") {

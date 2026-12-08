@@ -1453,30 +1453,80 @@ func TestSetAssetWriteVerifiesStringLookingScalarSemantically(t *testing.T) {
 	}
 }
 
-func TestSetRejectsUnsupportedNamespace(t *testing.T) {
-	result := runCLI(
-		t,
-		"scene",
-		"set",
-		"testdata/scenes/simple_scene.unity",
-		"--id",
-		"2000",
-		"--field",
-		"m_Name",
-		"--value",
-		"Chair_02",
-	)
+func TestSceneSetDryRunAndWriteOnUnity6Scene(t *testing.T) {
+	scene := copyFixtureToTemp(t, filepath.Join(repoRoot(t), "testdata", "scenes", "unity6_sample_scene.unity"), "SampleScene.unity")
+	grouped := "WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,3,4,330585544,330585545,410087040,832575519,9223372036854775807 message=\"graph build skipped unsupported class id\""
+	checks := func(phases ...string) string {
+		var b strings.Builder
+		for _, phase := range phases {
+			b.WriteString("\nCHECK phase=" + phase + " status=WARN errors=0 warnings=9\n" + grouped)
+		}
+		return b.String()
+	}
 
+	dry := runCLI(t, "scene", "set", scene, "--id", "410087040", "--field", "m_Intensity", "--value", "3")
+	if dry.exitCode != 0 {
+		t.Fatalf("dry-run exit=%d stdout=%q stderr=%q", dry.exitCode, dry.stdout, dry.stderr)
+	}
+	wantDry := "DRY_RUN field=m_Intensity old=2 new=3 type_hint=int changed=1 pre_check=WARN temp_check=WARN" + checks("pre_check", "temp_check") + "\n"
+	if dry.stdout != wantDry {
+		t.Fatalf("dry-run stdout mismatch:\ngot  %q\nwant %q", dry.stdout, wantDry)
+	}
+
+	write := runCLI(t, "scene", "set", scene, "--id", "410087040", "--field", "m_Intensity", "--value", "3", "--write")
+	if write.exitCode != 0 {
+		t.Fatalf("write exit=%d stdout=%q stderr=%q", write.exitCode, write.stdout, write.stderr)
+	}
+	wantWrite := "WRITE backup=" + scene + ".bak field=m_Intensity old=2 new=3 type_hint=int changed=1 verified=1 pre_check=WARN temp_check=WARN final_check=WARN" + checks("pre_check", "temp_check", "final_check") + "\n"
+	if write.stdout != wantWrite {
+		t.Fatalf("write stdout mismatch:\ngot  %q\nwant %q", write.stdout, wantWrite)
+	}
+
+	got := runCLI(t, "scene", "get", scene, "--id", "410087040", "--field", "m_Intensity")
+	if got.stdout != "OK field=m_Intensity value=3\n" {
+		t.Fatalf("re-read mismatch: %q", got.stdout)
+	}
+	original, _ := os.ReadFile(filepath.Join(repoRoot(t), "testdata", "scenes", "unity6_sample_scene.unity"))
+	updated, _ := os.ReadFile(scene)
+	if want := strings.Replace(string(original), "  m_Intensity: 2\n", "  m_Intensity: 3\n", 1); string(updated) != want {
+		t.Fatal("scene set changed more than the one target line")
+	}
+}
+
+func TestSceneSetRefusesPrefabInstanceAndStrippedTargets(t *testing.T) {
+	cases := []struct {
+		id    string
+		field string
+		want  string
+	}{
+		{"832575519", "m_ObjectHideFlags", "ERROR UNSUPPORTED_TARGET_CLASS fileID=832575519 class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications\n"},
+		{"832575520", "m_PrefabAsset.fileID", "ERROR STRIPPED_OBJECT_MUTATION_BLOCKED fileID=832575520 prefab_instance=832575519 reason=fields_live_in_source_prefab\n"},
+	}
+	for _, tc := range cases {
+		result := runCLI(t, "scene", "set", "testdata/scenes/unity6_sample_scene.unity", "--id", tc.id, "--field", tc.field, "--value", "1")
+		if result.exitCode != 1 {
+			t.Fatalf("id=%s exit=%d stdout=%q stderr=%q", tc.id, result.exitCode, result.stdout, result.stderr)
+		}
+		if result.stdout != tc.want {
+			t.Fatalf("id=%s stdout mismatch:\ngot  %q\nwant %q", tc.id, result.stdout, tc.want)
+		}
+	}
+}
+
+func TestSceneSetRequiresID(t *testing.T) {
+	result := runCLI(t, "scene", "set", "testdata/scenes/simple_scene.unity", "--field", "m_Name", "--value", "Chair_02")
 	if result.exitCode != 2 {
 		t.Fatalf("exit code mismatch: got %d want 2", result.exitCode)
 	}
-	if result.stdout != "" {
-		t.Fatalf("expected empty stdout, got %q", result.stdout)
+	if result.stdout != "" || result.stderr != "ERROR set requires --id\n" {
+		t.Fatalf("output mismatch: stdout=%q stderr=%q", result.stdout, result.stderr)
 	}
+}
 
-	want := "ERROR set not implemented for namespace=scene\n"
-	if result.stderr != want {
-		t.Fatalf("stderr mismatch: got %q want %q", result.stderr, want)
+func TestSceneSetRejectsAckImpact(t *testing.T) {
+	result := runCLI(t, "scene", "set", "testdata/scenes/simple_scene.unity", "--id", "1000", "--field", "m_Name", "--value", "X", "--ack-impact")
+	if result.exitCode != 2 || result.stderr != "ERROR set does not accept --ack-impact\n" {
+		t.Fatalf("output mismatch: exit=%d stderr=%q", result.exitCode, result.stderr)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Kubonsang/unity-ctx/internal/document"
 	"github.com/Kubonsang/unity-ctx/internal/parser"
 )
 
@@ -18,14 +17,8 @@ type PrefabSetRequest struct {
 	Rewrite bool
 }
 
-type PrefabSetResult struct {
-	Field       string
-	OldValue    string
-	NewValue    string
-	TypeHint    string
-	Changed     bool
-	UpdatedData []byte
-}
+// PrefabSetResult is the plan for one scalar field write.
+type PrefabSetResult = ScalarSetResult
 
 func PlanPrefabSet(input []byte, blocks []parser.Block, req PrefabSetRequest) (PrefabSetResult, error) {
 	if err := validatePrefabMutationPath(req.Path); err != nil {
@@ -37,35 +30,7 @@ func PlanPrefabSet(input []byte, blocks []parser.Block, req PrefabSetRequest) (P
 		return PrefabSetResult{}, err
 	}
 
-	oldValue, ok := document.ResolveField(target.Fields, req.Field)
-	if !ok {
-		return PrefabSetResult{}, fmt.Errorf("FIELD_NOT_FOUND field=%s", req.Field)
-	}
-
-	newScalar, typeHint, changed, err := coerceScalar(oldValue, req.Value)
-	if err != nil {
-		return PrefabSetResult{}, err
-	}
-
-	updated := cloneBytes(input)
-	if !changed {
-		newScalar = renderedScalarValue(input, target, req.Field, formatValue(oldValue))
-	}
-	if req.Rewrite && changed {
-		updated, err = rewriteScalarField(input, target, req.Field, newScalar)
-		if err != nil {
-			return PrefabSetResult{}, err
-		}
-	}
-
-	return PrefabSetResult{
-		Field:       req.Field,
-		OldValue:    formatValue(oldValue),
-		NewValue:    newScalar,
-		TypeHint:    typeHint,
-		Changed:     changed,
-		UpdatedData: updated,
-	}, nil
+	return planScalarSet(input, target, req.Field, req.Value, req.Rewrite)
 }
 
 func validatePrefabMutationPath(path string) error {

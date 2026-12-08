@@ -75,7 +75,7 @@ missing precondition, not a refused mutation. Post-write graph corruption is an
 
 ## Write Command Policy
 
-Every write command (`asset set`, `prefab set`, `scene reposition`, `scene apply`) follows:
+Every write command (`asset set`, `prefab set`, `scene set`, `scene reposition`, `scene apply`) follows:
 
 - dry-run first; `--write` required
 - target by fileID, not name
@@ -151,7 +151,8 @@ Optional flags:
 
 Rules:
 
-- `set` is implemented only for the `asset` namespace.
+- `asset set` targets `.asset` / `.mat` files; see `prefab set` and `scene set`
+  for the other namespaces.
 - `--write` is required for actual file mutation.
 - `.bak` is created only when a write actually changes the file.
 - `changed=0` write requests return success without mutating the filesystem.
@@ -204,6 +205,41 @@ ERROR WRITE_COMMITTED code=GRAPH_CHECK_FAILED phase=final_check backup=EnemyConf
 
 All `WRITE_COMMITTED` lines carry the standard set summary fields
 (`old=`, `new=`, `type_hint=`, `changed=`, `verified=`) so agents parse one shape.
+
+### scene set
+
+```bash
+unity-ctx scene set Assets/Scenes/Stage01.unity --id 410087040 --field m_Intensity --value 3
+unity-ctx scene set Assets/Scenes/Stage01.unity --id 410087040 --field m_Intensity --value 3 --write
+```
+
+Sets one scalar field of one scene block (a component, GameObject, or settings
+block), addressed by fileID. Same dry-run-first / `--write` / `.bak` /
+`pre_check`→`temp_check`→`final_check` pipeline and output shape as
+`asset set`.
+
+Required flags: `--id`, `--field`, `--value`. Optional: `--write`, `--json`.
+
+Rules:
+
+- `--id` is required (scene object names are not unique); `--name`,
+  `--component`, `--ack-impact` are rejected.
+- No impact scan: other files do not reference scene objects by fileID+GUID.
+- A stripped block (a placeholder for an object that lives in a prefab asset)
+  is refused: `ERROR STRIPPED_OBJECT_MUTATION_BLOCKED fileID=N
+  prefab_instance=M reason=fields_live_in_source_prefab`.
+- A `PrefabInstance` is refused: `ERROR UNSUPPORTED_TARGET_CLASS fileID=N
+  class=1001 type=PrefabInstance reason=overrides_live_in_m_Modifications`.
+  Its overrides are `m_Modifications` entries, not plain fields.
+- Only scalar fields are writable. Object references (`{fileID: ...}`) and
+  hierarchy links are not, so a set cannot change the scene graph.
+
+Output:
+
+```text
+DRY_RUN field=m_Intensity old=2 new=3 type_hint=int changed=1 pre_check=OK temp_check=OK
+WRITE backup=Stage01.unity.bak field=m_Intensity old=2 new=3 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+```
 
 ## v0.4 Foundation Slice
 

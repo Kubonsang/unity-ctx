@@ -2177,7 +2177,7 @@ func TestSetRejectsUnsupportedNamespace(t *testing.T) {
 	path := filepath.Join("..", "..", "testdata", "scenes", "simple_scene.unity")
 
 	svc := app.New()
-	got, code := svc.Set("scene", path, core.ViewCompact, false, app.SetArgs{
+	got, code := svc.Set("meta", path, core.ViewCompact, false, app.SetArgs{
 		Field: "m_Name",
 		Value: "Chair_02",
 	})
@@ -2185,7 +2185,7 @@ func TestSetRejectsUnsupportedNamespace(t *testing.T) {
 		t.Fatalf("expected error, got code=%d body=%q", code, got.Body)
 	}
 
-	want := "ERROR set not implemented for namespace=scene"
+	want := "ERROR set not implemented for namespace=meta"
 	if got.Body != want {
 		t.Fatalf("body mismatch: got %q want %q", got.Body, want)
 	}

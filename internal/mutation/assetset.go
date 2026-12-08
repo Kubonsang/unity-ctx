@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Kubonsang/unity-ctx/internal/document"
 	"github.com/Kubonsang/unity-ctx/internal/parser"
 )
 
@@ -42,14 +41,8 @@ type AssetSetRequest struct {
 	Rewrite bool
 }
 
-type AssetSetResult struct {
-	Field       string
-	OldValue    string
-	NewValue    string
-	TypeHint    string
-	Changed     bool
-	UpdatedData []byte
-}
+// AssetSetResult is the plan for one scalar field write.
+type AssetSetResult = ScalarSetResult
 
 func PlanAssetSet(input []byte, blocks []parser.Block, req AssetSetRequest) (AssetSetResult, error) {
 	if err := validateAssetMutationPath(req.Path); err != nil {
@@ -61,35 +54,7 @@ func PlanAssetSet(input []byte, blocks []parser.Block, req AssetSetRequest) (Ass
 		return AssetSetResult{}, err
 	}
 
-	oldValue, ok := document.ResolveField(target.Fields, req.Field)
-	if !ok {
-		return AssetSetResult{}, fmt.Errorf("FIELD_NOT_FOUND field=%s", req.Field)
-	}
-
-	newScalar, typeHint, changed, err := coerceScalar(oldValue, req.Value)
-	if err != nil {
-		return AssetSetResult{}, err
-	}
-
-	updated := cloneBytes(input)
-	if !changed {
-		newScalar = renderedScalarValue(input, target, req.Field, formatValue(oldValue))
-	}
-	if req.Rewrite && changed {
-		updated, err = rewriteScalarField(input, target, req.Field, newScalar)
-		if err != nil {
-			return AssetSetResult{}, err
-		}
-	}
-
-	return AssetSetResult{
-		Field:       req.Field,
-		OldValue:    formatValue(oldValue),
-		NewValue:    newScalar,
-		TypeHint:    typeHint,
-		Changed:     changed,
-		UpdatedData: updated,
-	}, nil
+	return planScalarSet(input, target, req.Field, req.Value, req.Rewrite)
 }
 
 func validateAssetMutationPath(path string) error {
