@@ -47,6 +47,10 @@ cd unity-ctx
 go build -o unity-ctx ./cmd/unity-ctx
 ```
 
+또는 [릴리스 페이지](https://github.com/Kubonsang/unity-ctx/releases)에서 미리 빌드된
+바이너리를 받습니다: `unity-ctx-linux-amd64`, `unity-ctx-darwin-amd64`,
+`unity-ctx-darwin-arm64`, 그리고 v0.9.1 다음 릴리스부터 `unity-ctx-windows-amd64.exe`.
+
 외부 런타임 의존성 없음.
 
 > **소스 빌드 (v0.6+):** unity-ctx는 [unity-fileid-graph](https://github.com/Kubonsang/unity-fileid-graph) 안전 커널(버전은 `go.mod`에 고정)에 의존하며, Go 툴체인이 GitHub에서 자동으로 받아옵니다 — 수동 설정 불필요. 산출물은 여전히 런타임 의존성 없는 단일 정적 바이너리입니다.

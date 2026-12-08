@@ -48,6 +48,11 @@ cd unity-ctx
 go build -o unity-ctx ./cmd/unity-ctx
 ```
 
+Or download a prebuilt binary from the
+[releases page](https://github.com/Kubonsang/unity-ctx/releases):
+`unity-ctx-linux-amd64`, `unity-ctx-darwin-amd64`, `unity-ctx-darwin-arm64`, and,
+from the first release after v0.9.1, `unity-ctx-windows-amd64.exe`.
+
 No external runtime dependencies.
 
 > **Building from source (v0.6+):** unity-ctx depends on the
