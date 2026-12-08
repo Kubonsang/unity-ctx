@@ -59,6 +59,16 @@ jobs:
       - name: Test
         run: go test ./...
 
+      # tools/sandbox/run.ps1 runs on the user's Windows machine; check that
+      # it parses and that its logic holds, in Windows PowerShell 5.1 and 7.
+      - name: run.ps1 self test (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/sandbox/run.ps1 -SelfTest
+
+      - name: run.ps1 self test (PowerShell 7)
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/sandbox/run.ps1 -SelfTest
+
   lint:
     name: golangci-lint (advisory)
     runs-on: ubuntu-latest

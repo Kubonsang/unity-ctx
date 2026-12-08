@@ -235,8 +235,7 @@ func putRunReports(t *testing.T, sb, runID string, readBack bool) {
 }
 
 func TestVerifySealsACleanRun(t *testing.T) {
-	t.Setenv("USER", "")
-	t.Setenv("USERNAME", "")
+	clearAccountEnv(t)
 	sb := copySandbox(t)
 	if code, out := runCtl(t, "derive", "-sandbox", sb); code != 0 {
 		t.Fatal(out)
@@ -286,8 +285,7 @@ func TestVerifySealsACleanRun(t *testing.T) {
 }
 
 func TestVerifyReportsProblems(t *testing.T) {
-	t.Setenv("USER", "")
-	t.Setenv("USERNAME", "")
+	clearAccountEnv(t)
 	sb := copySandbox(t)
 	if code, out := runCtl(t, "roundtrip", "-sandbox", sb, "-run-id", "r2"); code != 0 {
 		t.Fatal(out)
@@ -322,5 +320,34 @@ func TestVerifyReportsProblems(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// clearAccountEnv keeps the runner's account and machine names out of the
+// privacy scan (only the hostname stays, which the fixture never holds).
+func clearAccountEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"USER", "USERNAME", "COMPUTERNAME"} {
+		t.Setenv(key, "")
+	}
+}
+
+func TestPrivacy(t *testing.T) {
+	clearAccountEnv(t)
+	sb := copySandbox(t)
+	if code, out := runCtl(t, "privacy", "-sandbox", sb); code != 0 || !strings.Contains(out, "PRIVACY problems=0") {
+		t.Fatalf("clean sandbox: exit %d\n%s", code, out)
+	}
+	t.Setenv("USERNAME", "kimdev")
+	excerpt := filepath.Join(sb, runDir, "generate-log.txt")
+	if err := os.MkdirAll(filepath.Dir(excerpt), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(excerpt, []byte("ok line\nLicense for kimdev expired\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out := runCtl(t, "privacy", "-sandbox", sb)
+	if code != 1 || !strings.Contains(out, "PROBLEM private data in GroundTruth/_run/generate-log.txt:2: account_or_host_name") {
+		t.Fatalf("exit %d\n%s", code, out)
 	}
 }

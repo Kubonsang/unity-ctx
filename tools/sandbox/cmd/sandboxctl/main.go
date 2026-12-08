@@ -4,6 +4,7 @@
 //	sandboxctl derive    -sandbox DIR            damaged copies under Broken/
 //	sandboxctl roundtrip -sandbox DIR -run-id ID  unity-ctx writes for Unity to check
 //	sandboxctl verify    -sandbox DIR -run-id ID  run reports, GUIDs, privacy, input hashes
+//	sandboxctl privacy   -sandbox DIR            privacy scan of what a run commits
 package main
 
 import (
@@ -19,7 +20,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: sandboxctl derive|roundtrip|verify -sandbox DIR [-run-id ID]")
+		_, _ = fmt.Fprintln(stderr, "usage: sandboxctl derive|roundtrip|verify|privacy -sandbox DIR [-run-id ID]")
 		return 2
 	}
 	command := args[0]
@@ -44,6 +45,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err == nil {
 			err = verify(*sandbox, *runID, stdout)
 		}
+	case "privacy":
+		err = privacy(*sandbox, stdout)
 	default:
 		_, _ = fmt.Fprintf(stderr, "sandboxctl: unknown command %q\n", command)
 		return 2

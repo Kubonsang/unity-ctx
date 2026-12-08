@@ -21,5 +21,17 @@ Run (Windows PowerShell, repository root):
 powershell -ExecutionPolicy Bypass -File tools\sandbox\run.ps1
 ```
 
+Which Unity: the version in `ProjectSettings/ProjectVersion.txt`; on the first
+run, the one Unity 6 LTS editor installed (with several, the script asks).
+It never picks the newest by default and never converts the project to
+another version unless run with `-UnityVersion X -AcceptVersionChange`. The
+ground truth is verified for the version recorded in
+`GroundTruth/environment.json`; other Unity 6 versions are expected to work
+but are not verified. `Get-Help tools\sandbox\run.ps1 -Full` lists the options.
+
+A failed run prints the cause and what to do, and leaves a sanitized log
+excerpt in `GroundTruth/_run/<step>-log.txt` (raw logs stay in
+`GroundTruth/_run/logs/`, ignored by git).
+
 Never edit `GroundTruth/` by hand. If `go test` says the ground truth is stale,
 run the script again and review the diff before committing.

@@ -93,8 +93,28 @@ func verify(sandbox, runID string, stdout io.Writer) error {
 		return err
 	}
 
+	private, err := privacyProblems(sandbox)
+	if err != nil {
+		return err
+	}
+	problems = append(problems, private...)
+
+	sort.Strings(problems)
+	for _, p := range problems {
+		_, _ = fmt.Fprintf(stdout, "PROBLEM %s\n", p)
+	}
+	_, _ = fmt.Fprintf(stdout, "VERIFY run_id=%s inputs=%d problems=%d findings=%d\n", runID, len(files), len(problems), findings)
+	if len(problems) > 0 {
+		return fmt.Errorf("%d problem(s); see PROBLEM lines", len(problems))
+	}
+	return nil
+}
+
+// privacyProblems scans what a run commits (GroundTruth/ and Broken/) for
+// absolute paths, e-mail addresses and this machine's account or host name.
+func privacyProblems(sandbox string) ([]string, error) {
 	var words []string
-	for _, key := range []string{"USERNAME", "USER"} {
+	for _, key := range []string{"USERNAME", "USER", "COMPUTERNAME"} {
 		if v := os.Getenv(key); v != "" {
 			words = append(words, v)
 		}
@@ -102,6 +122,7 @@ func verify(sandbox, runID string, stdout io.Writer) error {
 	if host, err := os.Hostname(); err == nil {
 		words = append(words, host)
 	}
+	var problems []string
 	for _, dir := range []string{sandboxgt.Dir, brokenDir} {
 		full := filepath.Join(sandbox, dir)
 		if _, err := os.Stat(full); errors.Is(err, fs.ErrNotExist) {
@@ -111,18 +132,26 @@ func verify(sandbox, runID string, stdout io.Writer) error {
 		// sanitized excerpts next to them are committed and scanned.
 		hits, err := sandboxgt.ScanPrivate(full, words, "_run/logs")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, hit := range hits {
 			problems = append(problems, "private data in "+dir+"/"+hit+" (remove it before committing)")
 		}
 	}
+	return problems, nil
+}
 
-	sort.Strings(problems)
+// privacy is the privacy part of verify on its own, for run.ps1 to check
+// the sanitized excerpts of a failed run before they may be committed.
+func privacy(sandbox string, stdout io.Writer) error {
+	problems, err := privacyProblems(sandbox)
+	if err != nil {
+		return err
+	}
 	for _, p := range problems {
 		_, _ = fmt.Fprintf(stdout, "PROBLEM %s\n", p)
 	}
-	_, _ = fmt.Fprintf(stdout, "VERIFY run_id=%s inputs=%d problems=%d findings=%d\n", runID, len(files), len(problems), findings)
+	_, _ = fmt.Fprintf(stdout, "PRIVACY problems=%d\n", len(problems))
 	if len(problems) > 0 {
 		return fmt.Errorf("%d problem(s); see PROBLEM lines", len(problems))
 	}
