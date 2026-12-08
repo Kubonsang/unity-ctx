@@ -104,8 +104,10 @@ unity-ctx scene get Stage01.unity --id 1234 --component PlayerController --field
 Your own scripts are all `MonoBehaviour` in the YAML. Inside a Unity project
 (found from the file, or `--project DIR`), `--type`/`--component` also take a
 script name and reads print `script=Assets/.../PlayerController.cs`.
-`script=UNKNOWN` means the GUID has no `.cs.meta` in the project: do not guess
-which script it is.
+`script=UNKNOWN ... reason=R` means the script cannot be named (not found while
+a package is not unpacked, a DLL script, two `.meta` files with one GUID): do not
+guess which script it is. `script=MISSING script_guid=G` means no file in the
+whole project declares that GUID: the script was deleted.
 
 ### Modify a field (asset / prefab / scene)
 ```bash

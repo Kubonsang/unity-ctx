@@ -91,3 +91,45 @@ func TestScriptNameAndUnityAssetPath(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveGUIDsEarlyStopDoesNotClaimUniqueness(t *testing.T) {
+	root := t.TempDir()
+	writeMeta(t, root, "Assets/A/Mover.cs", "aaaa")
+	writeMeta(t, root, "Assets/B/Mover.cs", "aaaa") // a copied .meta: same GUID
+	writeMeta(t, root, "Assets/Plugins/Tool.dll", "dddd")
+	writeMeta(t, root, "Library/PackageCache/com.example.x@1a2b/Runtime/X.cs", "xxxx")
+
+	// Early stop: everything wanted is found in Assets/A before Assets/B.
+	got, err := ResolveGUIDs(root, GUIDQuery{GUIDs: []string{"aaaa"}, Accept: IsScriptMeta})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Paths["aaaa"] != "Assets/A/Mover.cs" || got.Exhausted || len(got.Duplicates) != 0 {
+		t.Fatalf("early stop: %+v", got)
+	}
+
+	// Exhaustive: the duplicate is found and the walk reaches every folder.
+	got, err = ResolveGUIDs(root, GUIDQuery{GUIDs: []string{"aaaa", "xxxx"}, Accept: IsScriptMeta, Exhaustive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Exhausted || !reflect.DeepEqual(got.Duplicates["aaaa"], []string{"Assets/A/Mover.cs", "Assets/B/Mover.cs"}) {
+		t.Fatalf("exhaustive: %+v", got)
+	}
+	if got.Paths["xxxx"] != "Packages/com.example.x/Runtime/X.cs" {
+		t.Fatalf("cached package path = %q", got.Paths["xxxx"])
+	}
+
+	// A GUID that is not found leaves the walk exhausted: absence is known
+	// for the walked folders. Accept nil reads every .meta (the DLL too).
+	got, err = ResolveGUIDs(root, GUIDQuery{GUIDs: []string{"dddd", "none"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Paths["dddd"] != "Assets/Plugins/Tool.dll" || !got.Exhausted {
+		t.Fatalf("not found: %+v", got)
+	}
+	if _, ok := got.Paths["none"]; ok {
+		t.Fatal("found a GUID nothing declares")
+	}
+}

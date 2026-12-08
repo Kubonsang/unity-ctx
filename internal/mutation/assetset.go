@@ -328,17 +328,6 @@ func rewriteLineScalar(line string, colon int, rendered string) string {
 	return line + rendered
 }
 
-func splitField(line string) (string, string, bool) {
-	index := strings.Index(line, ":")
-	if index <= 0 {
-		return "", "", false
-	}
-
-	key := strings.TrimSpace(line[:index])
-	value := strings.TrimSpace(line[index+1:])
-	return key, value, true
-}
-
 func leadingSpaces(line string) int {
 	count := 0
 	for _, r := range line {

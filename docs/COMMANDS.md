@@ -194,14 +194,24 @@ distinct scripts among its matches, sorted (not in `--view tiny`):
 ```text
 FOUND type=PlayerController matches=1 fileIDs=3456789012345678901 scripts=Assets/Scripts/PlayerController.cs
 OK component=MonoBehaviour fileID=3456789012345678901 script=Assets/Scripts/PlayerController.cs fields=...
-OK component=MonoBehaviour fileID=410087042 script=UNKNOWN script_guid=474bcb49853aa07438625e644c072ee6
+OK component=MonoBehaviour fileID=410087042 script=UNKNOWN script_guid=474bcb49853aa07438625e644c072ee6 reason=coverage_partial
 ```
 
-`script=UNKNOWN` means no `.cs.meta` in the project declares the GUID: the
-script was deleted, is compiled into a DLL, or belongs to a package Unity has
-not unpacked into `Library/` yet (open the project in Unity once). `MISSING`
-means `m_Script` is `{fileID: 0}`. A stripped prefab component carries no
-`m_Script` and gets no annotation; query the source prefab instead.
+| `script=` | Meaning |
+|---|---|
+| `Assets/.../X.cs` | the `.cs` file whose `.meta` declares the GUID (a cached package shows as `Packages/<name>/...`) |
+| `MISSING` | `m_Script` is `{fileID: 0}` |
+| `MISSING script_guid=G` | no `.meta` declares `G`, and the walk saw the whole project: every package in `packages-lock.json` is unpacked in `Library/PackageCache` (engine modules `com.unity.modules.*` excepted) |
+| `UNKNOWN script_guid=G reason=package_not_unpacked` | not found, but a package is missing from `Library/PackageCache`; open the project in Unity once |
+| `UNKNOWN script_guid=G reason=coverage_partial` | not found, and the walk cannot know it saw everything: no `packages-lock.json`, a local package outside the project, or an unreadable folder |
+| `UNKNOWN script_guid=G reason=compiled_assembly [dll=P]` | the script is compiled into a DLL (`m_Script` fileID is not 11500000); `dll=` names the DLL when its `.meta` is found |
+| `UNKNOWN script_guid=G reason=ambiguous` | two `.meta` files declare `G` (a copied `.meta`) |
+
+The walk stops once every GUID it needs is found, so a duplicated GUID shows
+as `ambiguous` only when the walk reaches the second copy. A `--type` list
+shows each MISSING/UNKNOWN script as just `MISSING`/`UNKNOWN`. A stripped
+prefab component carries no `m_Script` and gets no annotation; query the
+source prefab instead.
 
 Outside a project, a name that matches nothing in a file with scripts says so
 (common built-in class names such as `GameObject` or `Camera` get no hint — they
@@ -210,6 +220,28 @@ are not scripts):
 ```text
 ERROR NOT_FOUND type=PlayerController hint="scripts match by name only inside a Unity project; pass --project DIR"
 ```
+
+### UNKNOWN reason codes
+
+A read that cannot settle a value says `UNKNOWN` with one of these reasons. No
+other code is used.
+
+<!-- reason-codes:begin -->
+| Code | Meaning |
+|---|---|
+| `no_project` | no Unity project root was found |
+| `package_not_unpacked` | a package that may declare the GUID has no folder in `Library/PackageCache` (open the project in Unity once) |
+| `coverage_partial` | the walk cannot see the whole project for another reason: no `packages-lock.json`, a local package outside the project, an unreadable folder |
+| `binary_serialization` | the file is not text-serialized |
+| `unparseable` | the file or value is not in the expected form |
+| `compiled_assembly` | the script is compiled into a DLL, so its class cannot be named |
+| `nested_prefab_unverified` | a nested-prefab object cannot be pinned down from evidence |
+| `managed_reference` | `[SerializeReference]` data |
+| `unsupported_class` | a class or field form unity-ctx does not read |
+| `ambiguous` | more than one candidate, for example two `.meta` files with the same GUID |
+| `editor_state` | Editor or user-local state, not in the files |
+| `profile_dependent` | depends on the active build profile |
+<!-- reason-codes:end -->
 
 ## v0.3 Mutation Slice
 

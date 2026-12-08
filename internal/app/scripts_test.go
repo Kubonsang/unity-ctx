@@ -1,6 +1,9 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Kubonsang/unity-ctx/internal/parser"
@@ -63,6 +66,72 @@ func TestScriptNamesMatchByNameFileOrPath(t *testing.T) {
 	}
 }
 
+// TestScriptNamesResolveAgainstCoverage runs the lookup on a real project
+// layout: a GUID nobody declares is MISSING only when every package is
+// unpacked, a duplicated GUID is ambiguous, and a DLL script names its DLL.
+func TestScriptNamesResolveAgainstCoverage(t *testing.T) {
+	root := t.TempDir()
+	put := func(rel, content string) {
+		t.Helper()
+		file := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meta := func(guid string) string { return "fileFormatVersion: 2\nguid: " + guid + "\n" }
+	put("ProjectSettings/ProjectVersion.txt", "m_EditorVersion: 6000.0.32f1\n")
+	put("Packages/manifest.json", `{"dependencies": {"com.unity.ugui": "2.0.0"}}`)
+	put("Packages/packages-lock.json", `{"dependencies": {"com.unity.ugui": {"version": "2.0.0", "depth": 0, "source": "builtin"}}}`)
+	put("Library/PackageCache/com.unity.ugui@1a2b3c4d5e6f/Runtime/Button.cs.meta", meta("b0b0"))
+	put("Assets/A/Mover.cs.meta", meta("dup0"))
+	put("Assets/B/Mover.cs.meta", meta("dup0"))
+	put("Assets/Plugins/Tool.dll.meta", meta("d11a"))
+
+	blocks := []parser.Block{
+		scriptBlock(1, 11500000, "b0b0"),
+		scriptBlock(2, 11500000, "dup0"),
+		scriptBlock(3, -765806418, "d11a"),
+		scriptBlock(4, 11500000, "9999"),
+	}
+	lookup := func() []string {
+		t.Helper()
+		scripts, err := newScriptNames(filepath.Join(root, "Assets", "Main.unity"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := scripts.resolve(blocks...); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, block := range blocks {
+			got = append(got, scripts.annotation(block))
+		}
+		return got
+	}
+
+	want := []string{
+		" script=Packages/com.unity.ugui/Runtime/Button.cs",
+		// Duplicates are caught because the walk had to go on for 9999.
+		" script=UNKNOWN script_guid=dup0 reason=ambiguous",
+		" script=UNKNOWN script_guid=d11a reason=compiled_assembly dll=Assets/Plugins/Tool.dll",
+		" script=MISSING script_guid=9999",
+	}
+	if got := lookup(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("complete coverage:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	// Without the package cache the same GUID could be in ugui: not MISSING.
+	if err := os.RemoveAll(filepath.Join(root, "Library")); err != nil {
+		t.Fatal(err)
+	}
+	if got := lookup()[3]; got != " script=UNKNOWN script_guid=9999 reason=package_not_unpacked" {
+		t.Fatalf("partial coverage: %q", got)
+	}
+}
+
 func TestScriptNamesAnnotations(t *testing.T) {
 	scripts := &scriptNames{root: "project", paths: map[string]string{"a": "Assets/A.cs"}}
 	stripped := parser.Block{ClassID: scriptClassID, TypeName: "MonoBehaviour", FileID: 9, Fields: map[string]any{
@@ -73,10 +142,11 @@ func TestScriptNamesAnnotations(t *testing.T) {
 		want  string
 	}{
 		{scriptBlock(1, 11500000, "a"), " script=Assets/A.cs"},
-		{scriptBlock(2, 11500000, "gone"), " script=UNKNOWN script_guid=gone"},
+		// Never looked up: nothing is known about where it could be.
+		{scriptBlock(2, 11500000, "gone"), " script=UNKNOWN script_guid=gone reason=coverage_partial"},
 		{scriptBlock(3, 0, ""), " script=MISSING"},
 		// A script compiled into a DLL is referenced by a class hash, not 11500000.
-		{scriptBlock(4, -765806418, "a"), " script=UNKNOWN script_guid=a"},
+		{scriptBlock(4, -765806418, "a"), " script=UNKNOWN script_guid=a reason=compiled_assembly"},
 		{stripped, ""},
 		{parser.Block{ClassID: 4, TypeName: "Transform"}, ""},
 	}

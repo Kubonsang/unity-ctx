@@ -71,7 +71,8 @@ Flags: `--id` | `--name` | `--type`, 선택 `--project DIR`
 파일 이름 `PlayerController.cs`, 경로 `Assets/Scripts/PlayerController.cs`)와 맞는다.
 프로젝트는 파일에서 위로 `Assets/`+`ProjectSettings/`를 가진 폴더를 찾고, `--project`로 지정할 수도 있다.
 MonoBehaviour 단일 결과에는 `script=<경로>`, `--type` 목록에는 `scripts=<경로,...>`가 붙는다.
-`script=UNKNOWN script_guid=G`: `.cs.meta`를 못 찾음 / `script=MISSING`: `m_Script`가 비어 있음.
+`script=MISSING`: `m_Script`가 비어 있음 / `script=MISSING script_guid=G`: 프로젝트 전체를 봤는데 G를 선언한 `.meta`가 없음(스크립트 삭제됨).
+`script=UNKNOWN script_guid=G reason=R`: 이름을 확정할 수 없음. R은 `package_not_unpacked`(Unity로 한 번 열어야 함), `coverage_partial`(lock 파일 없음 등), `compiled_assembly`(DLL, `dll=`로 위치), `ambiguous`(같은 GUID의 `.meta`가 둘).
 이름이 같은 스크립트가 둘이면 경로로 구분한다.
 
 ### inspect

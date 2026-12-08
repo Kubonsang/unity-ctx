@@ -52,7 +52,7 @@ unity-ctx scene get Stage01.unity --id 1234567890 --component PlayerController -
 ```
 
 - 프로젝트 루트(`Assets/`+`ProjectSettings/`)는 파일 위치에서 자동으로 찾는다. 프로젝트 밖 파일이면 `--project DIR`.
-- `script=UNKNOWN`이면 그 GUID의 `.cs.meta`가 프로젝트에 없다(삭제됨/DLL/패키지 미설치). 어떤 스크립트인지 추측하지 말 것.
+- `script=UNKNOWN ... reason=R`이면 스크립트를 확정할 수 없다(패키지 미설치·DLL·GUID 중복). 어떤 스크립트인지 추측하지 말 것. `script=MISSING script_guid=G`는 프로젝트 전체에 그 스크립트가 없다는 뜻(삭제됨).
 
 ### 에셋 값 읽기 / 수정
 

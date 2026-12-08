@@ -1744,8 +1744,10 @@ func TestReadsNameScriptsInsideAUnityProject(t *testing.T) {
 			"FOUND type=MonoBehaviour matches=2\n"},
 		{[]string{"scene", "query", scene, "--id", "330585547"},
 			"FOUND fileID=330585547 type=MonoBehaviour script=" + cameraData + "\n"},
+		// The fixture has no Packages/packages-lock.json, so the walk cannot
+		// know it saw every package: UNKNOWN, never MISSING.
 		{[]string{"scene", "inspect", scene, "--id", "410087042", "--view", "tiny"},
-			"OK component=MonoBehaviour fileID=410087042 script=UNKNOWN script_guid=474bcb49853aa07438625e644c072ee6\n"},
+			"OK component=MonoBehaviour fileID=410087042 script=UNKNOWN script_guid=474bcb49853aa07438625e644c072ee6 reason=coverage_partial\n"},
 		{[]string{"prefab", "inspect", prefab, "--component", "PlayerController"},
 			"OK component=MonoBehaviour fileID=3456789012345678901 script=Assets/Scripts/PlayerController.cs fields=displayName,isBoss,items,m_CorrespondingSourceObject,m_EditorClassIdentifier,m_EditorHideFlags,m_Enabled,m_GameObject,m_Name,m_ObjectHideFlags,m_PrefabAsset,m_PrefabInstance,m_Script,maxHealth,moveSpeed,weapon\n"},
 		{[]string{"prefab", "inspect", prefab, "--name", "Player", "--component", "PlayerController.cs", "--view", "tiny"},

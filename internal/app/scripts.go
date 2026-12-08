@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"github.com/Kubonsang/unity-ctx/internal/deps"
+	"github.com/Kubonsang/unity-ctx/internal/finding"
 	"github.com/Kubonsang/unity-ctx/internal/parser"
+	"github.com/Kubonsang/unity-ctx/internal/project"
 )
 
 // scriptClassID is MonoBehaviour: every C# component, and every
@@ -22,19 +24,23 @@ const scriptClassID = 114
 // Outside a project it resolves nothing and reads behave as if it did not
 // exist.
 type scriptNames struct {
-	root     string
-	paths    map[string]string // script GUID -> Unity asset path of its .cs file
-	searched map[string]bool   // GUIDs already looked up, found or not
+	root      string
+	paths     map[string]string // GUID -> Unity asset path of the .cs or .dll that declares it
+	ambiguous map[string]bool   // GUIDs declared by more than one .meta
+	searched  map[string]bool   // GUIDs already looked up, found or not
+	// coverage says whether a GUID that was not found is known to be absent
+	// (MISSING) or only unseen (UNKNOWN); nil until a lookup misses.
+	coverage *project.Coverage
 }
 
-func newScriptNames(file, project string) (*scriptNames, error) {
-	names := &scriptNames{paths: map[string]string{}, searched: map[string]bool{}}
-	if strings.TrimSpace(project) != "" {
-		info, err := os.Stat(project)
+func newScriptNames(file, projectDir string) (*scriptNames, error) {
+	names := &scriptNames{paths: map[string]string{}, ambiguous: map[string]bool{}, searched: map[string]bool{}}
+	if strings.TrimSpace(projectDir) != "" {
+		info, err := os.Stat(projectDir)
 		if err != nil || !info.IsDir() {
-			return nil, serviceError{body: fmt.Sprintf("ERROR PROJECT_NOT_FOUND project=%s", project)}
+			return nil, serviceError{body: fmt.Sprintf("ERROR PROJECT_NOT_FOUND project=%s", projectDir)}
 		}
-		names.root = project
+		names.root = projectDir
 		return names, nil
 	}
 	if root, ok := deps.FindProjectRoot(file); ok {
@@ -44,7 +50,8 @@ func newScriptNames(file, project string) (*scriptNames, error) {
 }
 
 // resolve looks up, in one walk of the project, the scripts of the given
-// blocks that have not been looked up yet.
+// blocks that have not been looked up yet: .cs scripts and the DLLs that
+// compiled scripts come from.
 func (n *scriptNames) resolve(blocks ...parser.Block) error {
 	if n == nil || n.root == "" {
 		return nil
@@ -52,22 +59,35 @@ func (n *scriptNames) resolve(blocks ...parser.Block) error {
 	var pending []string
 	for _, block := range blocks {
 		ref, _ := scriptOf(block)
-		guid := ref.source()
-		if guid == "" || n.searched[guid] {
+		if ref.missing() || ref.guid == "" || n.searched[ref.guid] {
 			continue
 		}
-		n.searched[guid] = true
-		pending = append(pending, guid)
+		n.searched[ref.guid] = true
+		pending = append(pending, ref.guid)
 	}
 	if len(pending) == 0 {
 		return nil
 	}
-	found, err := deps.ResolveScripts(n.root, pending)
+	found, err := deps.ResolveGUIDs(n.root, deps.GUIDQuery{GUIDs: pending, Accept: func(name string) bool {
+		return deps.IsScriptMeta(name) || strings.HasSuffix(name, ".dll.meta")
+	}})
 	if err != nil {
 		return err
 	}
-	for guid, path := range found {
+	for guid, path := range found.Paths {
 		n.paths[guid] = path
+	}
+	for guid := range found.Duplicates {
+		n.ambiguous[guid] = true
+	}
+	if len(found.Paths) < len(pending) || len(found.Unreadable) > 0 {
+		cov := project.ScanCoverage(n.root)
+		if cov.Complete && len(found.Unreadable) > 0 {
+			cov = project.Coverage{Reason: finding.CoveragePartial, NotScanned: found.Unreadable}
+		}
+		if n.coverage == nil || n.coverage.Complete {
+			n.coverage = &cov
+		}
 	}
 	return nil
 }
@@ -76,7 +96,11 @@ func (n *scriptNames) resolve(blocks ...parser.Block) error {
 // found.
 func (n *scriptNames) path(block parser.Block) string {
 	ref, _ := scriptOf(block)
-	return n.paths[ref.source()]
+	guid := ref.source()
+	if path := n.paths[guid]; strings.HasSuffix(path, ".cs") && !n.ambiguous[guid] {
+		return path
+	}
+	return ""
 }
 
 // matches reports whether block answers to name: its Unity type, or, for a
@@ -96,27 +120,62 @@ func (n *scriptNames) matches(block parser.Block, name string) bool {
 	return name == script || name == deps.ScriptName(script) || name == deps.ScriptName(script)+".cs"
 }
 
+// describe names the script of a MonoBehaviour's m_Script: its .cs path,
+// MISSING or UNKNOWN, with the keys that explain MISSING and UNKNOWN.
+//
+//	Assets/A.cs
+//	MISSING                                   m_Script names nothing
+//	MISSING script_guid=G                     no .meta declares G and the walk saw the whole project
+//	UNKNOWN script_guid=G reason=package_not_unpacked|coverage_partial
+//	UNKNOWN script_guid=G reason=compiled_assembly [dll=Assets/Plugins/X.dll]
+//	UNKNOWN script_guid=G reason=ambiguous    two .meta files declare G
+func (n *scriptNames) describe(ref scriptRef) (label, detail string) {
+	unknown := func(reason finding.Reason) (string, string) {
+		if ref.guid == "" {
+			return "UNKNOWN", " reason=" + string(reason)
+		}
+		return "UNKNOWN", " script_guid=" + ref.guid + " reason=" + string(reason)
+	}
+	switch path := n.paths[ref.guid]; {
+	case ref.missing():
+		return "MISSING", ""
+	case ref.guid == "":
+		return unknown(finding.Unparseable)
+	case n.ambiguous[ref.guid]:
+		return unknown(finding.Ambiguous)
+	case ref.fileID != deps.MonoScriptFileID:
+		label, detail := unknown(finding.CompiledAssembly)
+		if strings.HasSuffix(path, ".dll") {
+			detail += " dll=" + path
+		}
+		return label, detail
+	case strings.HasSuffix(path, ".cs"):
+		return path, ""
+	case path != "":
+		// A .cs script reference whose GUID belongs to something else.
+		return unknown(finding.Unparseable)
+	case n.coverage != nil && n.coverage.Complete && n.searched[ref.guid]:
+		return "MISSING", " script_guid=" + ref.guid
+	case n.coverage != nil && n.searched[ref.guid]:
+		return unknown(n.coverage.Reason)
+	default:
+		return unknown(finding.CoveragePartial)
+	}
+}
+
 // annotation renders the script of a MonoBehaviour block for a single-block
-// read: " script=<path>", " script=MISSING" when m_Script names nothing, or
-// " script=UNKNOWN script_guid=<guid>" when no .cs.meta in the project
-// declares that GUID (a deleted script, a script compiled into a DLL, or a
-// package Unity has not unpacked into Library yet). It is empty outside a project and for
-// blocks without m_Script, such as stripped prefab components.
+// read (see describe). It is empty outside a project and for blocks without
+// m_Script, such as stripped prefab components.
 func (n *scriptNames) annotation(block parser.Block) string {
 	if n == nil || n.root == "" {
 		return ""
 	}
 	ref, ok := scriptOf(block)
-	switch {
-	case !ok:
+	if !ok {
 		return ""
-	case ref.missing():
-		return " script=MISSING"
-	case n.paths[ref.source()] != "":
-		return " script=" + n.paths[ref.source()]
-	default:
-		return " script=UNKNOWN script_guid=" + ref.guid
 	}
+	label, detail := n.describe(ref)
+	return " script=" + label + detail
 }
 
 // listAnnotation renders the distinct scripts among blocks for a list read:
@@ -133,13 +192,7 @@ func (n *scriptNames) listAnnotation(blocks []parser.Block) string {
 		if !ok {
 			continue
 		}
-		label := n.paths[ref.source()]
-		switch {
-		case ref.missing():
-			label = "MISSING"
-		case label == "":
-			label = "UNKNOWN"
-		}
+		label, _ := n.describe(ref)
 		if !seen[label] {
 			seen[label] = true
 			labels = append(labels, label)
