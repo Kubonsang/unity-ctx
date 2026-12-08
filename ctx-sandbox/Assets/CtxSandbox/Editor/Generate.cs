@@ -223,7 +223,10 @@ namespace CtxSandbox.EditorTools
             mover.mode = MoveMode.Run;
             mover.offset = new Vector3(1f, 2f, 3f);
             mover.waypoints = new List<int> { 1, 2, 3 };
-            mover.labels = new List<string> { "x", "y" };
+            // Strings that read like other types: whether Unity quotes them
+            // decides whether a YAML reader sees a string, an int, a float or
+            // a bool.
+            mover.labels = new List<string> { "x", "007", "1.50", "true", "" };
             mover.target = muzzle.transform;
             mover.config = Load<SandboxConfig>(ConfigAPath);
             mover.material = material;

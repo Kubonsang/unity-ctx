@@ -12,7 +12,7 @@ import (
 	"github.com/Kubonsang/unity-ctx/internal/cli"
 )
 
-// The fixture under testdata/sandbox is a hand-built miniature of ctx-sandbox
+// The fixture testdata/ctx-sandbox-mini is a hand-built miniature of ctx-sandbox
 // after a generator run: the object names, scripts and structure the
 // generator makes, written by hand (not by Unity). It lets derive, roundtrip
 // and verify run end to end without Unity, so a wrong flag or a target that
@@ -22,7 +22,7 @@ import (
 func copySandbox(t *testing.T) string {
 	t.Helper()
 	dst := t.TempDir()
-	src := filepath.Join("testdata", "sandbox")
+	src := filepath.Join("..", "..", "..", "..", "testdata", "ctx-sandbox-mini")
 	err := filepath.WalkDir(src, func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

@@ -27,6 +27,12 @@ internal/mutation/           plan/apply for asset set, prefab set, scene apply (
 internal/{parser,document}/  unity-ctx's own block parser + indexed document
 internal/{impact,patch,suggest,bounds,scan,check,index,contextpack,bench}/
 internal/core/               Result, View
+internal/project/            editor version, packages, package-cache coverage
+internal/finding/            severities and UNKNOWN reason codes
+internal/sandboxgt/          loads ctx-sandbox/GroundTruth, refuses stale ground truth
+internal/oracle/             compares unity-ctx's reading with Unity's (ground truth)
+tools/sandbox/               run.ps1 (Unity batch runs) and sandboxctl
+ctx-sandbox/                 Unity project the ground truth comes from (see its README)
 ```
 
 **Dependency boundary (enforced):** only `internal/safety` may import

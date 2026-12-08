@@ -47,3 +47,21 @@ Use small fixtures under `testdata/`.
 - deterministic ordering
 - stable compact output
 - correct exit codes
+
+## Ground Truth from Unity (ctx-sandbox)
+
+`internal/oracle` compares what unity-ctx reads with what Unity itself reads
+from the files in `ctx-sandbox/`. The ground truth is made on a Windows
+machine with Unity by `tools/sandbox/run.ps1` and committed; the tests never
+start Unity.
+
+- `TestSandboxOracle` skips only when `ctx-sandbox/GroundTruth/` does not
+  exist. A stale ground truth (any input file changed since the run) fails.
+- It fails on any wrong answer, on any core data left unresolved, and on a
+  ground truth too small to compare. Unsupported data is counted by reason.
+- `go test -v -run TestSandboxOracle ./internal/oracle` prints the counts,
+  the resolution rate and the UNKNOWN ratio.
+- `testdata/ctx-sandbox-mini/` is a hand-built miniature of the sandbox for
+  `sandboxctl` and the oracle's own tests. It is not Unity output.
+- `tools/sandbox/run.ps1 -SelfTest` checks the script's logic without Unity
+  (CI runs it on Windows).
