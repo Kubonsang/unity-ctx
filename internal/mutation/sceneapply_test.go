@@ -91,14 +91,14 @@ func TestSceneApplyWriteCreatesBackupAndPreservesParseability(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyScene() error = %v", err)
 	}
-	if got.BackupPath != scenePath+".bak" {
-		t.Fatalf("BackupPath mismatch: got %q want %q", got.BackupPath, scenePath+".bak")
+	if got.BackupPath != scenePath+".bak~" {
+		t.Fatalf("BackupPath mismatch: got %q want %q", got.BackupPath, scenePath+".bak~")
 	}
 	if !got.Verified {
 		t.Fatal("Verified mismatch: got false want true")
 	}
 
-	backup, err := os.ReadFile(scenePath + ".bak")
+	backup, err := os.ReadFile(scenePath + ".bak~")
 	if err != nil {
 		t.Fatalf("ReadFile() backup error = %v", err)
 	}
@@ -164,8 +164,8 @@ func TestSceneApplyParseVerificationFailureReturnsExplicitError(t *testing.T) {
 	if err.Error() != want {
 		t.Fatalf("error mismatch: got %q want %q", err.Error(), want)
 	}
-	if got.BackupPath != scenePath+".bak" {
-		t.Fatalf("BackupPath mismatch: got %q want %q", got.BackupPath, scenePath+".bak")
+	if got.BackupPath != scenePath+".bak~" {
+		t.Fatalf("BackupPath mismatch: got %q want %q", got.BackupPath, scenePath+".bak~")
 	}
 }
 

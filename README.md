@@ -104,7 +104,7 @@ checker — at three points:
 ```text
 pre_check   target file before planning   → ERROR blocks (BLOCKED, exit 3)
 temp_check  candidate bytes before commit → ERROR blocks (BLOCKED, exit 3)
-   --write  atomic write with .bak backup
+   --write  atomic write with .bak~ backup
 final_check re-read file after commit     → ERROR reports WRITE_COMMITTED (exit 1) with the backup path
 ```
 
@@ -396,12 +396,12 @@ unity-ctx scene apply Stage01.unity --patch chair.patch.json
 unity-ctx scene apply Stage01.unity --patch chair.patch.json --write
 ```
 
-`--write` creates `Stage01.unity.bak` before modifying the file, then reparses the result and verifies appended fileIDs before reporting success.
+`--write` creates `Stage01.unity.bak~` before modifying the file, then reparses the result and verifies appended fileIDs before reporting success.
 
 Output:
 ```
 DRY_RUN patch=chair.patch.json op=place_prefab append_ops=2 changed=1 verified=1
-WRITE backup=Stage01.unity.bak patch=chair.patch.json op=place_prefab append_ops=2 changed=1 verified=1
+WRITE backup=Stage01.unity.bak~ patch=chair.patch.json op=place_prefab append_ops=2 changed=1 verified=1
 ```
 
 ---
@@ -420,7 +420,7 @@ unity-ctx scene reposition Stage01.unity --id 1001 --position 1.5,2,-3.4 --write
 Output:
 ```
 DRY_RUN id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 pre_check=OK temp_check=OK
-WRITE backup=Stage01.unity.bak id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+WRITE backup=Stage01.unity.bak~ id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
 ```
 
 Only the three axis numbers change — separators, comments, and every other byte
@@ -490,11 +490,11 @@ unity-ctx asset set EnemyConfig.asset --id 11400000 --field moveSpeed --value 4.
 Output:
 ```
 DRY_RUN field=maxHealth old=200 new=300 type_hint=int changed=1
-WRITE backup=EnemyConfig.asset.bak field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1
+WRITE backup=EnemyConfig.asset.bak~ field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1
 OK field=maxHealth old=200 new=200 type_hint=int changed=0 verified=1
 ```
 
-`.bak` is created only when a write actually changes the file. `changed=0` returns success without touching the filesystem.
+`.bak~` is created only when a write actually changes the file. `changed=0` returns success without touching the filesystem.
 
 ---
 
@@ -616,7 +616,7 @@ unity-ctx scene validate Stage01.unity --json
 
 ### `unity-ctx changes`
 
-Structural diff of a file against its `<file>.bak` — what the last committed `set`/`apply` changed — by matching blocks on fileID.
+Structural diff of a file against its `<file>.bak~` — what the last committed `set`/`apply` changed — by matching blocks on fileID.
 
 ```bash
 unity-ctx asset changes EnemyConfig.asset
@@ -628,7 +628,7 @@ Reports `ADDED`/`REMOVED`/`CHANGED` per object. Exit `1` if no backup exists.
 
 ### `unity-ctx restore`
 
-Recover a file from its `<file>.bak`, undoing the last committed write. Atomic; reports the restored content's integrity (`check=`).
+Recover a file from its `<file>.bak~`, undoing the last committed write. Atomic; reports the restored content's integrity (`check=`).
 
 ```bash
 unity-ctx asset restore EnemyConfig.asset

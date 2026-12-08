@@ -96,7 +96,7 @@ unity-ctx meta guid Assets/Prefabs/Chair.prefab --project /Users/me/MyUnityProje
 ```text
 pre_check   계획 전 대상 파일        → ERROR면 차단 (BLOCKED, exit 3)
 temp_check  커밋 전 후보 바이트       → ERROR면 차단 (BLOCKED, exit 3)
-   --write  .bak 백업과 함께 원자적 쓰기
+   --write  .bak~ 백업과 함께 원자적 쓰기
 final_check 커밋 후 재독             → ERROR면 WRITE_COMMITTED 보고 (exit 1) + 백업 경로
 ```
 
@@ -261,7 +261,7 @@ unity-ctx scene apply Stage01.unity --patch chair.patch.json
 unity-ctx scene apply Stage01.unity --patch chair.patch.json --write
 ```
 
-`--write`는 파일 변경 전 `Stage01.unity.bak`을 만들고, 결과를 재파싱해 추가된 fileID를 검증한 뒤 성공을 보고합니다.
+`--write`는 파일 변경 전 `Stage01.unity.bak~`을 만들고, 결과를 재파싱해 추가된 fileID를 검증한 뒤 성공을 보고합니다.
 
 ---
 
@@ -279,7 +279,7 @@ unity-ctx scene reposition Stage01.unity --id 1001 --position 1.5,2,-3.4 --write
 출력:
 ```
 DRY_RUN id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 pre_check=OK temp_check=OK
-WRITE backup=Stage01.unity.bak id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+WRITE backup=Stage01.unity.bak~ id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
 ```
 
 세 축 숫자만 바뀌고 구분자·주석 등 나머지 바이트는 전부 보존됩니다. 대상이
@@ -342,7 +342,7 @@ unity-ctx asset set EnemyConfig.asset --field maxHealth --value 300
 unity-ctx asset set EnemyConfig.asset --field maxHealth --value 300 --write
 ```
 
-`.bak`은 쓰기가 실제로 파일을 바꿀 때만 생성됩니다. `changed=0`이면 파일시스템을 건드리지 않고 성공을 반환합니다.
+`.bak~`은 쓰기가 실제로 파일을 바꿀 때만 생성됩니다. `changed=0`이면 파일시스템을 건드리지 않고 성공을 반환합니다.
 
 ---
 

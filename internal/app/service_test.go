@@ -1440,7 +1440,7 @@ func TestCheckAndPatchRejectSameBasenameAndPunctuationSceneCollisions(t *testing
 			if string(after) != string(before) {
 				t.Fatal("rejected wrong-scene apply modified the scene")
 			}
-			if _, err := os.Stat(scenePath + ".bak"); !os.IsNotExist(err) {
+			if _, err := os.Stat(scenePath + ".bak~"); !os.IsNotExist(err) {
 				t.Fatalf("rejected wrong-scene apply created a backup: %v", err)
 			}
 		})
@@ -1756,7 +1756,7 @@ func TestSetAssetWriteCreatesBackupAndVerifies(t *testing.T) {
 		t.Fatalf("expected success, got code=%d body=%q", code, got.Body)
 	}
 
-	want := "WRITE backup=" + path + ".bak field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
+	want := "WRITE backup=" + path + ".bak~ field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
 	if got.Body != want {
 		t.Fatalf("body mismatch: got %q want %q", got.Body, want)
 	}
@@ -1769,9 +1769,9 @@ func TestSetAssetWriteCreatesBackupAndVerifies(t *testing.T) {
 		t.Fatalf("updated file mismatch:\n%s", string(data))
 	}
 
-	backup, err := os.ReadFile(path + ".bak")
+	backup, err := os.ReadFile(path + ".bak~")
 	if err != nil {
-		t.Fatalf("ReadFile(.bak) error = %v", err)
+		t.Fatalf("ReadFile(.bak~) error = %v", err)
 	}
 	if string(backup) != content {
 		t.Fatalf("backup mismatch: got %q want %q", string(backup), content)
@@ -1832,7 +1832,7 @@ func TestSetAssetWriteNoOpDoesNotWriteOrCreateBackup(t *testing.T) {
 		t.Fatal("no-op write should not modify file")
 	}
 
-	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(path + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("expected no backup file, got err=%v", err)
 	}
 }
@@ -1893,7 +1893,7 @@ func TestSetAssetWriteVerifiesStringValuesSemantically(t *testing.T) {
 				t.Fatalf("expected success, got code=%d body=%q", code, got.Body)
 			}
 
-			wantPrefix := "WRITE backup=" + path + ".bak field=label old=starter " + tc.wantBodyNew + " type_hint=string changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
+			wantPrefix := "WRITE backup=" + path + ".bak~ field=label old=starter " + tc.wantBodyNew + " type_hint=string changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
 			if got.Body != wantPrefix {
 				t.Fatalf("body mismatch: got %q want %q", got.Body, wantPrefix)
 			}
@@ -1933,7 +1933,7 @@ func TestSetAssetWriteVerifiesNaNSemantically(t *testing.T) {
 		t.Fatalf("expected success, got code=%d body=%q", code, got.Body)
 	}
 
-	want := "WRITE backup=" + path + ".bak field=speed old=1.5 new=NaN type_hint=float changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
+	want := "WRITE backup=" + path + ".bak~ field=speed old=1.5 new=NaN type_hint=float changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
 	if got.Body != want {
 		t.Fatalf("body mismatch: got %q want %q", got.Body, want)
 	}
@@ -1946,9 +1946,9 @@ func TestSetAssetWriteVerifiesNaNSemantically(t *testing.T) {
 		t.Fatalf("updated file mismatch:\n%s", string(data))
 	}
 
-	backup, err := os.ReadFile(path + ".bak")
+	backup, err := os.ReadFile(path + ".bak~")
 	if err != nil {
-		t.Fatalf("ReadFile(.bak) error = %v", err)
+		t.Fatalf("ReadFile(.bak~) error = %v", err)
 	}
 	if string(backup) != content {
 		t.Fatalf("backup mismatch: got %q want %q", string(backup), content)
@@ -2027,7 +2027,7 @@ func TestSetPrefabBlocksWhenPreCheckFails(t *testing.T) {
 	if string(after) != string(broken) {
 		t.Fatal("blocked set modified the prefab")
 	}
-	if _, err := os.Stat(target + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(target + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("blocked set must not create a backup, stat err = %v", err)
 	}
 }
@@ -2065,7 +2065,7 @@ func TestSetPrefabWriteRequiresAckImpact(t *testing.T) {
 	if string(after) != string(before) {
 		t.Fatal("write without ack-impact should not modify file")
 	}
-	if _, err := os.Stat(target + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(target + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("expected no backup file, got err=%v", err)
 	}
 }
@@ -2089,7 +2089,7 @@ func TestSetPrefabWriteCreatesBackupAndVerifies(t *testing.T) {
 		t.Fatalf("expected success, got code=%d body=%q", code, got.Body)
 	}
 
-	want := "WRITE backup=" + target + ".bak field=moveSpeed old=3.5 new=4.0 type_hint=float changed=1 verified=1 impact_status=OK scenes=2 scene_refs=3 prefabs=1 prefab_refs=2 nested_depth=1 pre_check=OK temp_check=OK final_check=OK\n" +
+	want := "WRITE backup=" + target + ".bak~ field=moveSpeed old=3.5 new=4.0 type_hint=float changed=1 verified=1 impact_status=OK scenes=2 scene_refs=3 prefabs=1 prefab_refs=2 nested_depth=1 pre_check=OK temp_check=OK final_check=OK\n" +
 		"SCENES Assets/Scenes/BossRoom.unity refs=1 fileIDs=4000 Assets/Scenes/Stage01.unity refs=2 fileIDs=1000,2000\n" +
 		"PREFABS Assets/Prefabs/EnemyElite.prefab refs=2 fileIDs=3000,3001"
 	if got.Body != want {
@@ -2106,9 +2106,9 @@ func TestSetPrefabWriteCreatesBackupAndVerifies(t *testing.T) {
 	if !strings.Contains(string(data), "  moveSpeed: 4.0\n") {
 		t.Fatalf("updated file mismatch:\n%s", string(data))
 	}
-	backup, err := os.ReadFile(target + ".bak")
+	backup, err := os.ReadFile(target + ".bak~")
 	if err != nil {
-		t.Fatalf("ReadFile(.bak) error = %v", err)
+		t.Fatalf("ReadFile(.bak~) error = %v", err)
 	}
 	if !strings.Contains(string(backup), "  moveSpeed: 3.5\n") {
 		t.Fatalf("backup mismatch:\n%s", string(backup))
@@ -2139,7 +2139,7 @@ func TestSetPrefabWriteNoOpDoesNotCreateBackup(t *testing.T) {
 	if got.Body != want {
 		t.Fatalf("body mismatch: got %q want %q", got.Body, want)
 	}
-	if _, err := os.Stat(target + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(target + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("expected no backup file, got err=%v", err)
 	}
 }
@@ -2648,12 +2648,12 @@ func TestApplyWriteCreatesBackupAndWritesScene(t *testing.T) {
 		t.Fatalf("expected success exit code, got %d body=%q", code, got.Body)
 	}
 
-	want := "WRITE backup=" + scenePath + ".bak patch=" + patchPath + " op=place_prefab append_ops=2 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
+	want := "WRITE backup=" + scenePath + ".bak~ patch=" + patchPath + " op=place_prefab append_ops=2 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
 	if got.Body != want {
 		t.Fatalf("body mismatch: got %q want %q", got.Body, want)
 	}
 
-	if _, err := os.Stat(scenePath + ".bak"); err != nil {
+	if _, err := os.Stat(scenePath + ".bak~"); err != nil {
 		t.Fatalf("backup stat error = %v", err)
 	}
 	updated, err := os.ReadFile(scenePath)
@@ -2717,7 +2717,7 @@ func TestApplyBlocksWhenPreCheckFails(t *testing.T) {
 	if string(after) != string(before) {
 		t.Fatal("blocked apply modified the scene file")
 	}
-	if _, err := os.Stat(scenePath + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(scenePath + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("blocked apply must not create a backup, stat err = %v", err)
 	}
 }
@@ -2785,7 +2785,7 @@ func TestSetAssetBlocksWhenPreCheckFails(t *testing.T) {
 	if string(after) != content {
 		t.Fatal("blocked asset set modified the file")
 	}
-	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(path + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("blocked asset set must not create a backup, stat err = %v", err)
 	}
 }
@@ -3557,7 +3557,7 @@ func TestSetAssetFinalCheckSurfacesWithoutClobber(t *testing.T) {
 	}
 
 	// The on-disk file is the real committed write (300), untouched — NOT
-	// clobbered by a revert to .bak.
+	// clobbered by a revert to .bak~.
 	after, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read after: %v", err)
@@ -3600,7 +3600,7 @@ func TestRepositionDryRunDoesNotWriteFile(t *testing.T) {
 	if string(data) != repositionSceneContent {
 		t.Fatal("dry-run must not modify file")
 	}
-	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(path + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("dry-run must not create backup, stat err=%v", err)
 	}
 }
@@ -3618,7 +3618,7 @@ func TestRepositionWriteCreatesBackupAndVerifies(t *testing.T) {
 		t.Fatalf("expected success, got code=%d body=%q", code, got.Body)
 	}
 
-	want := "WRITE backup=" + path + ".bak id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
+	want := "WRITE backup=" + path + ".bak~ id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK"
 	if got.Body != want {
 		t.Fatalf("body mismatch:\n got %q\nwant %q", got.Body, want)
 	}
@@ -3632,7 +3632,7 @@ func TestRepositionWriteCreatesBackupAndVerifies(t *testing.T) {
 		!strings.Contains(string(data), "  m_LocalScale: {x: 1, y: 1, z: 1}\n") {
 		t.Fatalf("non-target fields altered:\n%s", string(data))
 	}
-	backup, _ := os.ReadFile(path + ".bak")
+	backup, _ := os.ReadFile(path + ".bak~")
 	if string(backup) != repositionSceneContent {
 		t.Fatalf("backup mismatch:\n%s", string(backup))
 	}
@@ -3665,7 +3665,7 @@ func TestRepositionNoOpDoesNotWriteOrCreateBackup(t *testing.T) {
 	if !after.ModTime().Equal(before.ModTime()) {
 		t.Fatalf("no-op write changed mtime: got %v want %v", after.ModTime(), before.ModTime())
 	}
-	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(path + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("no-op write must not create backup, stat err=%v", err)
 	}
 }
@@ -3787,7 +3787,7 @@ func TestApplyReparentDryRunDoesNotWrite(t *testing.T) {
 	if string(data) != reparentSceneContent {
 		t.Fatal("dry-run modified the scene")
 	}
-	if _, err := os.Stat(scenePath + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(scenePath + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("dry-run created a backup")
 	}
 }
@@ -3800,7 +3800,7 @@ func TestApplyReparentWriteVerifiesAndBacksUp(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("write exit=%d body=%q", code, got.Body)
 	}
-	want := "WRITE backup=" + scenePath + ".bak op=reparent target=4001 new_parent=4002 old_parent=4000 changed=1 verified=1 cross_file_check=skipped reason=no_project pre_check=OK temp_check=OK final_check=OK"
+	want := "WRITE backup=" + scenePath + ".bak~ op=reparent target=4001 new_parent=4002 old_parent=4000 changed=1 verified=1 cross_file_check=skipped reason=no_project pre_check=OK temp_check=OK final_check=OK"
 	if got.Body != want {
 		t.Fatalf("body:\n got %q\nwant %q", got.Body, want)
 	}
@@ -3811,7 +3811,7 @@ func TestApplyReparentWriteVerifiesAndBacksUp(t *testing.T) {
 	if !strings.Contains(string(data), "  m_Children: []\n  m_Father: {fileID: 4002}\n") {
 		t.Fatalf("child not reparented / old parent not collapsed:\n%s", string(data))
 	}
-	backup, _ := os.ReadFile(scenePath + ".bak")
+	backup, _ := os.ReadFile(scenePath + ".bak~")
 	if string(backup) != reparentSceneContent {
 		t.Fatal("backup mismatch")
 	}
@@ -3825,7 +3825,7 @@ func TestApplyReparentRequiresAckImpact(t *testing.T) {
 	if code != 1 || !strings.Contains(got.Body, "requires --ack-impact") {
 		t.Fatalf("expected ack-impact requirement, code=%d body=%q", code, got.Body)
 	}
-	if _, err := os.Stat(scenePath + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(scenePath + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("ack-impact failure created a backup")
 	}
 }
@@ -3944,7 +3944,7 @@ func TestReparentRejectsNonUnityFile(t *testing.T) {
 	if code != 1 || !strings.Contains(got.Body, "UNSUPPORTED_FILE_KIND") {
 		t.Fatalf("apply on .prefab: code=%d body=%q", code, got.Body)
 	}
-	if _, err := os.Stat(prefab + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(prefab + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("rejected apply created a backup")
 	}
 }

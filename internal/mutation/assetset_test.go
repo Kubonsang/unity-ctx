@@ -273,8 +273,8 @@ func TestWriteWithBackupCreatesBackupAndWritesUpdatedBytes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WriteWithBackup() error = %v", err)
 	}
-	if backupPath != path+".bak" {
-		t.Fatalf("backup path mismatch: got %q want %q", backupPath, path+".bak")
+	if backupPath != path+".bak~" {
+		t.Fatalf("backup path mismatch: got %q want %q", backupPath, path+".bak~")
 	}
 
 	gotOriginal, err := os.ReadFile(backupPath)
@@ -331,7 +331,7 @@ func TestWriteWithBackupRenameFailureKeepsOriginalAndCleansTempFile(t *testing.T
 		t.Fatalf("original file changed on rename failure:\n%s", string(gotOriginal))
 	}
 
-	gotBackup, readErr := os.ReadFile(path + ".bak")
+	gotBackup, readErr := os.ReadFile(path + ".bak~")
 	if readErr != nil {
 		t.Fatalf("ReadFile(backup) error = %v", readErr)
 	}
@@ -347,9 +347,44 @@ func TestWriteWithBackupRenameFailureKeepsOriginalAndCleansTempFile(t *testing.T
 	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
-	if got := strings.Join(names, ","); got != "enemy_config.asset,enemy_config.asset.bak" &&
-		got != "enemy_config.asset.bak,enemy_config.asset" {
+	if got := strings.Join(names, ","); got != "enemy_config.asset,enemy_config.asset.bak~" &&
+		got != "enemy_config.asset.bak~,enemy_config.asset" {
 		t.Fatalf("unexpected directory contents after failed write: %q", got)
+	}
+}
+
+// Files a write leaves beside an asset must be invisible to Unity's asset
+// database: a backup ends in "~" and the in-flight temp file starts with ".",
+// so neither is imported (and neither gets a stray .meta) under Assets/.
+func TestWriteWithBackupLeavesOnlyUnityIgnoredFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "enemy_config.asset")
+	if err := os.WriteFile(path, []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var tempNames []string
+	originalRename := renameFile
+	renameFile = func(oldPath, newPath string) error {
+		tempNames = append(tempNames, filepath.Base(oldPath))
+		return originalRename(oldPath, newPath)
+	}
+	t.Cleanup(func() { renameFile = originalRename })
+
+	backupPath, err := WriteWithBackup(path, []byte("b\n"))
+	if err != nil {
+		t.Fatalf("WriteWithBackup() error = %v", err)
+	}
+	if !strings.HasSuffix(backupPath, "~") {
+		t.Fatalf("backup %q does not end in ~", backupPath)
+	}
+	if len(tempNames) != 2 {
+		t.Fatalf("expected 2 atomic renames, got %v", tempNames)
+	}
+	for _, name := range tempNames {
+		if !strings.HasPrefix(name, ".") {
+			t.Fatalf("temp file %q is not dot-prefixed", name)
+		}
 	}
 }
 
@@ -380,8 +415,8 @@ func TestWriteWithBackupSyncFailureReportsCommittedWrite(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected WriteWithBackup() to fail when directory sync fails")
 	}
-	if backupPath != path+".bak" {
-		t.Fatalf("backup path mismatch: got %q want %q", backupPath, path+".bak")
+	if backupPath != path+".bak~" {
+		t.Fatalf("backup path mismatch: got %q want %q", backupPath, path+".bak~")
 	}
 
 	var committedErr *CommittedWriteError

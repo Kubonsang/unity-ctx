@@ -1237,12 +1237,12 @@ func TestApplyWriteCreatesBackup(t *testing.T) {
 		t.Fatalf("expected empty stderr, got %q", result.stderr)
 	}
 
-	want := "WRITE backup=" + scenePath + ".bak patch=testdata/patches/chair_place_ok.patch.json op=place_prefab append_ops=2 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+	want := "WRITE backup=" + scenePath + ".bak~ patch=testdata/patches/chair_place_ok.patch.json op=place_prefab append_ops=2 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
 	if result.stdout != want {
 		t.Fatalf("stdout mismatch: got %q want %q", result.stdout, want)
 	}
 
-	if _, err := os.Stat(scenePath + ".bak"); err != nil {
+	if _, err := os.Stat(scenePath + ".bak~"); err != nil {
 		t.Fatalf("backup stat error = %v", err)
 	}
 }
@@ -1304,7 +1304,7 @@ func TestSetAssetWriteCreatesBackupAndVerifies(t *testing.T) {
 		t.Fatalf("expected empty stderr, got %q", result.stderr)
 	}
 
-	want := "WRITE backup=" + path + ".bak field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+	want := "WRITE backup=" + path + ".bak~ field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
 	if result.stdout != want {
 		t.Fatalf("stdout mismatch: got %q want %q", result.stdout, want)
 	}
@@ -1410,7 +1410,7 @@ func TestSetAssetWriteNoOpDoesNotWriteOrCreateBackup(t *testing.T) {
 		t.Fatal("no-op write should not modify file")
 	}
 
-	if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+	if _, err := os.Stat(path + ".bak~"); !os.IsNotExist(err) {
 		t.Fatalf("expected no backup file, got err=%v", err)
 	}
 }
@@ -1447,7 +1447,7 @@ func TestSetAssetWriteVerifiesStringLookingScalarSemantically(t *testing.T) {
 		t.Fatalf("expected empty stderr, got %q", result.stderr)
 	}
 
-	want := "WRITE backup=" + path + ".bak field=label old=starter new=\"001\" type_hint=string changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+	want := "WRITE backup=" + path + ".bak~ field=label old=starter new=\"001\" type_hint=string changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
 	if result.stdout != want {
 		t.Fatalf("stdout mismatch: got %q want %q", result.stdout, want)
 	}
@@ -1477,7 +1477,7 @@ func TestSceneSetDryRunAndWriteOnUnity6Scene(t *testing.T) {
 	if write.exitCode != 0 {
 		t.Fatalf("write exit=%d stdout=%q stderr=%q", write.exitCode, write.stdout, write.stderr)
 	}
-	wantWrite := "WRITE backup=" + scene + ".bak field=m_Intensity old=2 new=3 type_hint=int changed=1 verified=1 pre_check=WARN temp_check=WARN final_check=WARN" + checks("pre_check", "temp_check", "final_check") + "\n"
+	wantWrite := "WRITE backup=" + scene + ".bak~ field=m_Intensity old=2 new=3 type_hint=int changed=1 verified=1 pre_check=WARN temp_check=WARN final_check=WARN" + checks("pre_check", "temp_check", "final_check") + "\n"
 	if write.stdout != wantWrite {
 		t.Fatalf("write stdout mismatch:\ngot  %q\nwant %q", write.stdout, wantWrite)
 	}
@@ -1523,13 +1523,13 @@ func TestAssetSetUnityNumericAmbiguityNeedsDeclaredType(t *testing.T) {
 	}
 
 	asFloat := runCLI(t, "asset", "set", asset, "--field", "moveSpeed", "--value", "5.5", "--as", "float", "--write")
-	wantFloat := "WRITE backup=" + asset + ".bak field=moveSpeed old=5 new=5.5 type_hint=float changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+	wantFloat := "WRITE backup=" + asset + ".bak~ field=moveSpeed old=5 new=5.5 type_hint=float changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
 	if asFloat.exitCode != 0 || asFloat.stdout != wantFloat {
 		t.Fatalf("--as float output: exit=%d stdout=%q stderr=%q", asFloat.exitCode, asFloat.stdout, asFloat.stderr)
 	}
 
 	asBool := runCLI(t, "asset", "set", asset, "--field", "isHardMode", "--value", "true", "--as", "bool", "--write")
-	wantBool := "WRITE backup=" + asset + ".bak field=isHardMode old=0 new=1 type_hint=bool changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+	wantBool := "WRITE backup=" + asset + ".bak~ field=isHardMode old=0 new=1 type_hint=bool changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
 	if asBool.exitCode != 0 || asBool.stdout != wantBool {
 		t.Fatalf("--as bool output: exit=%d stdout=%q stderr=%q", asBool.exitCode, asBool.stdout, asBool.stderr)
 	}
@@ -1565,7 +1565,7 @@ func TestAssetGetAndSetAddressListItemsAndInlineMembers(t *testing.T) {
 	}
 	for _, w := range writes {
 		got := runCLI(t, "asset", "set", asset, "--field", w.field, "--value", w.value, "--write")
-		want := "WRITE backup=" + asset + ".bak " + w.want + " changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
+		want := "WRITE backup=" + asset + ".bak~ " + w.want + " changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK\n"
 		if got.exitCode != 0 || got.stdout != want {
 			t.Fatalf("set %s: exit=%d stdout=%q stderr=%q", w.field, got.exitCode, got.stdout, got.stderr)
 		}
@@ -4277,7 +4277,7 @@ func TestRestoreRecoversFromBackup(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	// Mutate (creates .bak), then restore.
+	// Mutate (creates .bak~), then restore.
 	w := runCLI(t, "asset", "set", path, "--field", "maxHealth", "--value", "999", "--write")
 	if w.exitCode != 0 || !strings.HasPrefix(w.stdout, "WRITE ") {
 		t.Fatalf("set --write failed: code=%d stdout=%q", w.exitCode, w.stdout)
@@ -4287,7 +4287,7 @@ func TestRestoreRecoversFromBackup(t *testing.T) {
 	if r.exitCode != 0 {
 		t.Fatalf("restore exit code: got %d stderr=%q", r.exitCode, r.stderr)
 	}
-	if !strings.HasPrefix(r.stdout, "OK restore file="+path+" backup="+path+".bak bytes=") || !strings.Contains(r.stdout, "check=OK") {
+	if !strings.HasPrefix(r.stdout, "OK restore file="+path+" backup="+path+".bak~ bytes=") || !strings.Contains(r.stdout, "check=OK") {
 		t.Fatalf("restore stdout mismatch: got %q", r.stdout)
 	}
 
@@ -4310,8 +4310,35 @@ func TestRestoreErrorsWhenNoBackup(t *testing.T) {
 	if r.exitCode != 1 {
 		t.Fatalf("expected exit 1, got %d stdout=%q", r.exitCode, r.stdout)
 	}
-	if !strings.HasPrefix(r.stdout, "ERROR restore no backup found backup="+path+".bak") {
+	if !strings.HasPrefix(r.stdout, "ERROR restore no backup found backup="+path+".bak~") {
 		t.Fatalf("stdout mismatch: got %q", r.stdout)
+	}
+}
+
+// Backups written by v0.9.1 and earlier are named <file>.bak; restore and changes
+// still find them when no <file>.bak~ exists.
+func TestRestoreAndChangesReadLegacyBakBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.asset")
+	original := "--- !u!114 &1\nMonoBehaviour:\n  m_Name: X\n  hp: 1\n"
+	if err := os.WriteFile(path, []byte("--- !u!114 &1\nMonoBehaviour:\n  m_Name: X\n  hp: 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".bak", []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changes := runCLI(t, "asset", "changes", path)
+	wantChanges := "OK changes file=" + path + " vs=" + path + ".bak added=0 removed=0 changed=1\nCHANGED fileID=1 type=MonoBehaviour\n"
+	if changes.exitCode != 0 || changes.stdout != wantChanges {
+		t.Fatalf("changes: exit=%d stdout=%q", changes.exitCode, changes.stdout)
+	}
+	restore := runCLI(t, "asset", "restore", path)
+	if restore.exitCode != 0 || !strings.HasPrefix(restore.stdout, "OK restore file="+path+" backup="+path+".bak bytes=") {
+		t.Fatalf("restore: exit=%d stdout=%q", restore.exitCode, restore.stdout)
+	}
+	if got, _ := os.ReadFile(path); string(got) != original {
+		t.Fatalf("restore did not recover the legacy backup: %q", got)
 	}
 }
 
@@ -4518,7 +4545,7 @@ func TestSceneRepositionWriteRoundTrip(t *testing.T) {
 	if result.exitCode != 0 {
 		t.Fatalf("exit code mismatch: got %d want 0 stderr=%q", result.exitCode, result.stderr)
 	}
-	if !strings.HasPrefix(result.stdout, "WRITE backup="+path+".bak ") {
+	if !strings.HasPrefix(result.stdout, "WRITE backup="+path+".bak~ ") {
 		t.Fatalf("stdout mismatch: got %q", result.stdout)
 	}
 	data, _ := os.ReadFile(path)
@@ -4634,7 +4661,7 @@ func TestSceneReparentEndToEnd(t *testing.T) {
 	if ap.exitCode != 0 {
 		t.Fatalf("apply exit=%d stderr=%q stdout=%q", ap.exitCode, ap.stderr, ap.stdout)
 	}
-	if !strings.HasPrefix(ap.stdout, "WRITE backup="+scene+".bak op=reparent target=4001 new_parent=4002 old_parent=4000 changed=1 verified=1") {
+	if !strings.HasPrefix(ap.stdout, "WRITE backup="+scene+".bak~ op=reparent target=4001 new_parent=4002 old_parent=4000 changed=1 verified=1") {
 		t.Fatalf("unexpected apply output: %q", ap.stdout)
 	}
 	data, _ := os.ReadFile(scene)

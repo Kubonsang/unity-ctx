@@ -75,8 +75,8 @@ Status: complete (tag `v0.6.0`)
 Status: complete (tag `v0.7.0`)
 
 - `validate` — read-only graph integrity check
-- `changes` — structural diff vs `<file>.bak`
-- `restore` — recover from `<file>.bak`
+- `changes` — structural diff vs `<file>.bak~`
+- `restore` — recover from `<file>.bak~`
 - `deps` — forward asset dependency export (text / DOT / JSON)
 - `mcp` — MCP server over stdio (read-only tools for Claude Code etc.)
 - CI/CD (GitHub Actions), Makefile, golangci config

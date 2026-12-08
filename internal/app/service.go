@@ -1179,7 +1179,7 @@ func (s *Service) Validate(namespace, path string, view core.View, jsonOut bool)
 }
 
 // Changes reports the structural difference between a file and its sibling
-// <file>.bak — i.e. what the last committed write changed — by matching blocks
+// backup (<file>.bak~, or a legacy <file>.bak) — i.e. what the last committed write changed — by matching blocks
 // on fileID. Read-only; pairs with restore for inspecting/recovering an edit.
 func (s *Service) Changes(namespace, path string, view core.View, jsonOut bool) (ChangesResult, int) {
 	result := ChangesResult{
@@ -1202,14 +1202,14 @@ func (s *Service) Changes(namespace, path string, view core.View, jsonOut bool) 
 		return result, 1
 	}
 
-	backupPath := path + ".bak"
+	backupPath, hasBackup := mutation.ExistingBackupPath(path)
 	current, err := parser.ParseFile(path)
 	if err != nil {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf("ERROR %v", err)
 		return result, 1
 	}
-	if _, statErr := os.Stat(backupPath); statErr != nil {
+	if !hasBackup {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf("ERROR changes no backup found backup=%s", backupPath)
 		return result, 1
@@ -1401,7 +1401,8 @@ func renderDepsDOT(file string, resolutions []deps.Resolution) string {
 	return b.String()
 }
 
-// Restore overwrites a file with its sibling <file>.bak, recovering the
+// Restore overwrites a file with its sibling backup (<file>.bak~, or a legacy
+// <file>.bak), recovering the
 // pre-write state left by the last committed mutation. It reports the
 // integrity status of the restored content so an agent knows what state it
 // recovered to.
@@ -1426,8 +1427,8 @@ func (s *Service) Restore(namespace, path string, view core.View, jsonOut bool) 
 		return result, 1
 	}
 
-	backupPath := path + ".bak"
-	if _, err := os.Stat(backupPath); err != nil {
+	backupPath, hasBackup := mutation.ExistingBackupPath(path)
+	if !hasBackup {
 		result.Status = "ERROR"
 		result.Body = fmt.Sprintf("ERROR restore no backup found backup=%s", backupPath)
 		return result, 1

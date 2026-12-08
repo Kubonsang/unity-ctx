@@ -90,7 +90,12 @@ Every write command (`asset set`, `prefab set`, `scene set`, `scene reposition`,
   (A stock Unity scene has many blocks the kernel does not model — Camera,
   Light, render settings, PrefabInstance, SceneRoots — each one
   `UNKNOWN_CLASS_ID`.)
-- backup path printed for every committed write
+- backup path printed for every committed write. The backup is the sibling
+  `<file>.bak~` (v0.9.1 and earlier wrote `<file>.bak`): Unity's asset database
+  ignores names ending in `~`, so a backup under `Assets/` is not imported and
+  gets no stray `.meta`. The atomic-write temp file is dot-prefixed for the same
+  reason. `restore` and `changes` read a legacy `<file>.bak` when no
+  `<file>.bak~` exists.
 - ambiguous or unresolvable input returns `NEED_*`/`BLOCKED`/`UNKNOWN`, never a guess
 
 ## v0.1 Commands
@@ -200,7 +205,7 @@ Rules:
   UNSUPPORTED_TARGET_CLASS fileID=N class=1001 type=PrefabInstance
   reason=overrides_live_in_m_Modifications`.
 - `--write` is required for actual file mutation.
-- `.bak` is created only when a write actually changes the file.
+- `.bak~` is created only when a write actually changes the file.
 - `changed=0` write requests return success without mutating the filesystem.
 - `--write` and `--value` are rejected for non-`set` commands.
 - `set` runs the fileid-graph integrity check on the input (`pre_check`), the
@@ -213,7 +218,7 @@ Rules:
   exact bytes written, the only realistic way it fails is a **concurrent
   external modification** of the file between the write and the re-read. unity-ctx
   therefore does **not** auto-revert on `final_check` failure — silently
-  restoring `.bak` would discard that external edit. It surfaces
+  restoring `.bak~` would discard that external edit. It surfaces
   `WRITE_COMMITTED` and leaves recovery to an explicit `unity-ctx <ns> restore`.
 
 Dry-run output:
@@ -225,7 +230,7 @@ DRY_RUN field=maxHealth old=200 new=300 type_hint=int changed=1 pre_check=OK tem
 Write output:
 
 ```text
-WRITE backup=EnemyConfig.asset.bak field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+WRITE backup=EnemyConfig.asset.bak~ field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
 ```
 
 No-op write output:
@@ -245,8 +250,8 @@ ERROR code=DUPLICATE_FILE_ID file_id=11400000 duplicates=2
 Committed-write failure output:
 
 ```text
-ERROR WRITE_COMMITTED backup=EnemyConfig.asset.bak field=maxHealth old=200 new=300 type_hint=int changed=1 verified=0 err=...
-ERROR WRITE_COMMITTED code=GRAPH_CHECK_FAILED phase=final_check backup=EnemyConfig.asset.bak field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1
+ERROR WRITE_COMMITTED backup=EnemyConfig.asset.bak~ field=maxHealth old=200 new=300 type_hint=int changed=1 verified=0 err=...
+ERROR WRITE_COMMITTED code=GRAPH_CHECK_FAILED phase=final_check backup=EnemyConfig.asset.bak~ field=maxHealth old=200 new=300 type_hint=int changed=1 verified=1
 ```
 
 All `WRITE_COMMITTED` lines carry the standard set summary fields
@@ -261,7 +266,7 @@ unity-ctx scene set Assets/Scenes/Stage01.unity --id 410087040 --field m_Color.g
 ```
 
 Sets one scalar field of one scene block (a component, GameObject, or settings
-block), addressed by fileID. Same dry-run-first / `--write` / `.bak` /
+block), addressed by fileID. Same dry-run-first / `--write` / `.bak~` /
 `pre_check`→`temp_check`→`final_check` pipeline and output shape as
 `asset set`.
 
@@ -286,7 +291,7 @@ Output:
 
 ```text
 DRY_RUN field=m_Intensity old=2 new=3 type_hint=int changed=1 pre_check=OK temp_check=OK
-WRITE backup=Stage01.unity.bak field=m_Intensity old=2 new=3 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+WRITE backup=Stage01.unity.bak~ field=m_Intensity old=2 new=3 type_hint=int changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
 ```
 
 ## v0.4 Foundation Slice
@@ -776,7 +781,7 @@ PREFABS Assets/Prefabs/EnemyElite.prefab refs=2 fileIDs=3000,3001
 Write output:
 
 ```text
-WRITE backup=Assets/Prefabs/Enemy.prefab.bak field=moveSpeed old=3.5 new=4.0 type_hint=float changed=1 verified=1 impact_status=OK scenes=2 scene_refs=3 prefabs=1 prefab_refs=2 nested_depth=1 pre_check=OK temp_check=OK final_check=OK
+WRITE backup=Assets/Prefabs/Enemy.prefab.bak~ field=moveSpeed old=3.5 new=4.0 type_hint=float changed=1 verified=1 impact_status=OK scenes=2 scene_refs=3 prefabs=1 prefab_refs=2 nested_depth=1 pre_check=OK temp_check=OK final_check=OK
 SCENES Assets/Scenes/BossRoom.unity refs=1 fileIDs=4000 Assets/Scenes/Stage01.unity refs=2 fileIDs=1000,2000
 PREFABS Assets/Prefabs/EnemyElite.prefab refs=2 fileIDs=3000,3001
 ```
@@ -920,7 +925,7 @@ Rules:
 - `apply` supports only compact output.
 - `apply` is dry-run-first. It does not write unless `--write` is provided.
 - `apply` accepts only the current append-only `place_prefab` patch contract.
-- `apply` creates `<scene>.bak` before any committed write.
+- `apply` creates `<scene>.bak~` before any committed write.
 - `apply` reparses the written scene and verifies the appended object fileIDs before reporting success.
 - `apply` does not proceed on `UNKNOWN` patch status.
 - `apply` runs the fileid-graph integrity check three times: on the target scene
@@ -938,7 +943,7 @@ Compact output examples:
 
 ```text
 DRY_RUN patch=patches/chair_place_ok.patch.json op=place_prefab append_ops=2 changed=1 verified=1 pre_check=OK temp_check=OK
-WRITE backup=Stage01.unity.bak patch=patches/chair_place_ok.patch.json op=place_prefab append_ops=2 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+WRITE backup=Stage01.unity.bak~ patch=patches/chair_place_ok.patch.json op=place_prefab append_ops=2 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
 ```
 
 Blocked output (exit 3, file untouched, no backup created):
@@ -957,7 +962,7 @@ ERROR apply supports only --view compact
 ERROR PATCH_STATUS_UNRESOLVED status=UNKNOWN reason=NEED_PREFAB_GUID
 ERROR APPLY_VERIFY_FAILED expected_objects=2 actual_objects=1
 ERROR patch scene mismatch file=Stage01.unity patch_file=OtherScene.unity
-ERROR WRITE_COMMITTED code=GRAPH_CHECK_FAILED phase=final_check backup=Stage01.unity.bak patch=patches/chair_place_ok.patch.json op=place_prefab append_ops=2 changed=1 verified=1
+ERROR WRITE_COMMITTED code=GRAPH_CHECK_FAILED phase=final_check backup=Stage01.unity.bak~ patch=patches/chair_place_ok.patch.json op=place_prefab append_ops=2 changed=1 verified=1
 ```
 
 All `WRITE_COMMITTED` lines carry the standard summary fields
@@ -1123,18 +1128,18 @@ Optional flags:
 Rules:
 
 - `restore` is implemented for the `scene`, `prefab`, and `asset` namespaces.
-- It overwrites `<file>` with its sibling `<file>.bak` — the pre-write backup
+- It overwrites `<file>` with its sibling `<file>.bak~` — the pre-write backup
   every committed mutation (`set`/`apply`) leaves behind — recovering the
   prior state. The write is atomic.
 - `check=` reports the integrity status of the restored content (`OK`/`WARN`/
   `ERROR`) so an agent knows what state it recovered to.
-- Exit `0` on success; `1` if no `<file>.bak` exists or the write fails.
+- Exit `0` on success; `1` if no `<file>.bak~` exists or the write fails.
 
 Output:
 
 ```text
-OK restore file=EnemyConfig.asset backup=EnemyConfig.asset.bak bytes=213 check=OK
-ERROR restore no backup found backup=EnemyConfig.asset.bak
+OK restore file=EnemyConfig.asset backup=EnemyConfig.asset.bak~ bytes=213 check=OK
+ERROR restore no backup found backup=EnemyConfig.asset.bak~
 ```
 
 `--json` adds a `restore` payload (`backup`, `bytes`, `check`).
@@ -1153,16 +1158,16 @@ Optional flags:
 Rules:
 
 - `changes` is implemented for the `scene`, `prefab`, and `asset` namespaces.
-- It diffs `<file>` against its sibling `<file>.bak` (the backup the last
+- It diffs `<file>` against its sibling `<file>.bak~` (the backup the last
   committed `set`/`apply` left) by matching blocks on fileID, reporting
   `ADDED`/`REMOVED`/`CHANGED` per object. Read-only.
-- Errors with exit `1` if no `<file>.bak` exists. Output is deterministic
+- Errors with exit `1` if no `<file>.bak~` exists. Output is deterministic
   (sorted by fileID).
 
 Output:
 
 ```text
-OK changes file=EnemyConfig.asset vs=EnemyConfig.asset.bak added=0 removed=0 changed=1
+OK changes file=EnemyConfig.asset vs=EnemyConfig.asset.bak~ added=0 removed=0 changed=1
 CHANGED fileID=11400000 type=MonoBehaviour
 ```
 
@@ -1285,10 +1290,10 @@ Rules:
 - It refuses any value that is not exactly `{x, y, z}` of numbers
   (`FIELD_NOT_VECTOR3`), so a misaddressed field (e.g. a Quaternion `{x,y,z,w}`)
   fails loudly rather than being mangled.
-- Same three-phase graph-check + `.bak` + no-auto-revert `final_check` policy as
+- Same three-phase graph-check + `.bak~` + no-auto-revert `final_check` policy as
   `asset set` (see [Write Command Policy](#write-command-policy)).
 - `changed=0` requests (position already equal) return success without mutating
-  the filesystem or creating a `.bak`.
+  the filesystem or creating a `.bak~`.
 - **Limitation (by design, this slice):** it edits the addressed block's raw
   `m_LocalPosition`. For an object that is a **prefab instance**, the effective
   position override lives in that instance's `PrefabInstance.m_Modifications`,
@@ -1307,7 +1312,7 @@ DRY_RUN id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 pre_che
 Write output:
 
 ```text
-WRITE backup=Stage01.unity.bak id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
+WRITE backup=Stage01.unity.bak~ id=1001 field=m_LocalPosition old=5,0,3 new=1.5,2,-3.4 changed=1 verified=1 pre_check=OK temp_check=OK final_check=OK
 ```
 
 No-op write output:
@@ -1333,7 +1338,7 @@ unity-ctx scene apply Stage01.unity --patch reparent.patch.json --write --ack-im
 ```
 
 Moves a Transform within one scene: sets the target's `m_Father` and updates the
-old and new parents' `m_Children` atomically (one file, one `.bak`). `--new-parent
+old and new parents' `m_Children` atomically (one file, one `.bak~`). `--new-parent
 0` moves the target to the scene root.
 
 - **v2 patch schema.** `scene patch --op reparent` emits a `schema_version: 2`
@@ -1357,7 +1362,7 @@ old and new parents' `m_Children` atomically (one file, one `.bak`). `--new-pare
   `BLOCKED phase=plan code=WOULD_CREATE_CYCLE chain=a->b->a`. `temp_check` (the
   graph-check) is the backstop behind it.
 - **`--ack-impact` required** for `apply --write` (reparent changes topology).
-  Same dry-run-first / `.bak` / `pre`/`temp`/`final` / no-auto-revert contract as
+  Same dry-run-first / `.bak~` / `pre`/`temp`/`final` / no-auto-revert contract as
   `set`/`apply`. Verify asserts: target's `m_Father` == new parent; new parent
   lists the target; old parent no longer lists it.
 - A stale patch (its `old_parent` no longer matches the scene) is rejected
@@ -1413,7 +1418,7 @@ unity-ctx scene apply Stage01.unity --patch delete.patch.json --write --ack-impa
 ```
 
 Removes a GameObject and its component blocks from one scene, unlinking its
-Transform from the parent's `m_Children` (one file, one `.bak`). `--id` is the
+Transform from the parent's `m_Children` (one file, one `.bak~`). `--id` is the
 **GameObject** fileID.
 
 - **Target is a non-stripped GameObject.** A Transform/component/other class, or a
@@ -1454,7 +1459,7 @@ Transform from the parent's `m_Children` (one file, one `.bak`). `--id` is the
   --project`): a committed delete is always cross-file-verified. A dry-run without
   `--project` reports `cross_file_check=skipped reason=no_project` and runs only
   the in-file checks.
-- **`--ack-impact` required** for `apply --write`. Same dry-run-first / `.bak` /
+- **`--ack-impact` required** for `apply --write`. Same dry-run-first / `.bak~` /
   `pre`/`temp`/`final` / no-auto-revert contract. Verify is an **absence
   assertion**: every removed fileID is gone and the parent no longer lists the
   target.

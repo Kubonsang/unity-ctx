@@ -83,7 +83,7 @@ func WriteWithBackup(path string, updated []byte) (string, error) {
 		return "", err
 	}
 
-	backupPath := path + ".bak"
+	backupPath := BackupPath(path)
 	mode := info.Mode().Perm()
 	if err := writeFileAtomically(backupPath, original, mode); err != nil {
 		return "", err
@@ -99,9 +99,32 @@ func WriteWithBackup(path string, updated []byte) (string, error) {
 	return backupPath, nil
 }
 
+// BackupPath is the sibling file a committed write saves the original bytes
+// to: <file>.bak~. Unity's asset database ignores names ending in "~" (the rule
+// that hides a package's Samples~ folder), so a backup beside an asset under
+// Assets/ is not imported and gets no .meta file. A plain <file>.bak would be
+// imported as an unknown asset, and every write would leave a stray .meta.
+func BackupPath(path string) string { return path + ".bak~" }
+
+// LegacyBackupPath is the <file>.bak name v0.9.1 and earlier wrote. restore and
+// changes still read it when no <file>.bak~ exists.
+func LegacyBackupPath(path string) string { return path + ".bak" }
+
+// ExistingBackupPath returns the backup restore/changes should read: the
+// current <file>.bak~ if present, else a legacy <file>.bak. When neither
+// exists it returns BackupPath(path) and false.
+func ExistingBackupPath(path string) (string, bool) {
+	for _, candidate := range []string{BackupPath(path), LegacyBackupPath(path)} {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, true
+		}
+	}
+	return BackupPath(path), false
+}
+
 // RestoreFromBackup atomically overwrites path with the contents of backupPath,
-// returning the number of bytes restored. It is the inverse of the .bak written
-// by WriteWithBackup, used to recover from a committed write.
+// returning the number of bytes restored. It is the inverse of the backup
+// written by WriteWithBackup, used to recover from a committed write.
 func RestoreFromBackup(path, backupPath string) (int, error) {
 	data, err := os.ReadFile(backupPath)
 	if err != nil {
@@ -119,7 +142,9 @@ func RestoreFromBackup(path, backupPath string) (int, error) {
 
 func writeFileAtomically(path string, data []byte, mode os.FileMode) (err error) {
 	dir := filepath.Dir(path)
-	pattern := filepath.Base(path) + ".tmp-*"
+	// The leading dot hides the in-flight temp file from Unity's asset
+	// database (and from a running Editor's refresh), like the "~" backup.
+	pattern := "." + filepath.Base(path) + ".tmp-*"
 
 	file, err := os.CreateTemp(dir, pattern)
 	if err != nil {
