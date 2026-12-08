@@ -1,6 +1,6 @@
 # 직렬화 컨텍스트 확장 개발 계획서
 
-작성 기준: 브랜치 `claude/friendly-wozniak-2nyp6y`. 1판(`c373dc9`)에 사용자 검토 결정을 반영한 **2판**이다. 아직 구현하지 않은 계획이며, M0의 구현 범위는 §4에서 확정한다.
+작성 기준: 브랜치 `claude/friendly-wozniak-2nyp6y`. 1판(`c373dc9`)에 사용자 검토 결정을 반영한 **2판**(`e66a862`)이고, 2판 승인 때 내려진 결정을 아래 "2판 승인 결정"에 더했다. **이 결정이 본문과 다르면 결정이 우선한다.** 본문은 그 결정에 직접 어긋나는 곳만 고쳤다. 진행 기록은 [`M0-LOG.md`](M0-LOG.md)에 남긴다.
 
 ## 1판에서 바뀐 것
 
@@ -16,12 +16,31 @@
 | 토큰 | 추정치만 | `est_tokens`(추정)와 실제 모델 사용량을 따로 기록 |
 | 성공 기준 | 토큰 비율 목표 | 정확성과 작업 성공률이 먼저. 토큰은 기록만 하고 목표로 두지 않음 |
 
+## 2판 승인 결정 (2026-12-08)
+
+승인 범위는 **M0 착수까지**다. M1 이후는 M0 결과를 본 뒤 진행한다. 정식 릴리스 태그와 main 병합은 사용자 승인 없이 하지 않는다.
+
+| 항목 | 결정 | 고친 본문 |
+|---|---|---|
+| Unity 실행 경로 | **경로 C**: 사용자가 PC에서 PowerShell 스크립트를 직접 실행한다. 프로젝트 생성·에셋 생성·정답 추출·왕복 검증은 스크립트가 하고, 사용자에게 Scene·Prefab 제작을 요구하지 않는다. 실패하면 원인과 해결 방법을 출력한다. 경로 A는 나중에 검토한다 | §4.11, §15 |
+| Unity 버전 선택 | 첫 실행 때 설치된 에디터 목록을 출력한다. `ProjectVersion.txt`가 있으면 그 버전만 쓴다. 없으면 Unity 6(6000.*) 에디터가 하나일 때 그것을 쓰고, 여럿이면 목록을 보여 주고 사용자가 고른다. **가장 높은 버전 자동 선택과 자동 업그레이드는 하지 않는다.** 고른 버전은 `ProjectVersion.txt`에 남는다. 검증 버전과 예상 호환 버전을 구분하고(§0.3), Input System 등 확장 패키지는 정확한 버전을 기록한다 | §4.10 |
+| NGO | 초기 검증 프로젝트의 필수 패키지에서 뺀다 | §0.1 |
+| 토큰 측정 | M1.5에서 한다. **Claude Code headless와 기존 구독만 쓰고, 별도 API 키와 유료 API는 쓰지 않는다(추가 API 비용 상한 $0).** `usage`의 입력·출력·캐시 읽기·쓰기를 따로 기록한다. 출력 하나의 정확한 토큰은 API 없이 잴 수 없으므로 추정치(`est_tokens`)로 기록하고 실제 값과 구분한다. 조건마다 예비 1회 → 정상이면 3회. 본 실행 전에 예상 사용량과 구독 한도 영향을 검토하고, 추가 비용이 생기는 방식이나 대규모 반복 실험은 사용자 승인 없이 하지 않는다 | §2.8, §6.2, §12 |
+| M0 범위 축소 | M0는 다음만 한다: 기존 브랜치 회귀 확인, 최소 ctx-sandbox 생성기(Core), 기본 정답 추출기, 기존 쓰기 기능의 Unity 왕복 검증, 공통 프로젝트 탐색과 GUID 참조 해석 기반, 최소 실행 스크립트, Linux·Windows CI. Animator, Input System, Build Profiles, 렌더 파이프라인, 2단 이상 중첩 프리팹, 10만 파일 벤치마크, 전체 명령 행렬, testplay 스모크, 기준선 측정은 그 기능을 쓰는 마일스톤에서 필요한 만큼 넣는다 | §4.1, §4.4, §4.13, §4.14 |
+| 원칙 추가 | 외부 LLM에 의존하는 기능을 unity-ctx에 넣지 않는다. 영구 캐시·벡터 DB·프로젝트 전체 인덱스는 필요가 입증되기 전에 넣지 않는다 | §1 |
+| 정보 해석 측정 | 오답 수와 함께 **해석 성공률과 UNKNOWN 비율**을 잰다. 모두 UNKNOWN이면 오답이 0이어도 통과가 아니다. Core 일반 데이터는 해석해야 하고, 미지원 데이터의 UNKNOWN은 따로 센다. 정확성·지원 범위·해석률을 구분해 보고한다 | §12 |
+| 쓰기 검증 | 실제 코드에서 쓰기 지원 범위를 확인한 뒤 왕복 목록을 만든다. 미지원 쓰기는 안전한 거부와 원본 보존을 검증한다. fileID 그래프만이 아니라 Unity import + `SerializedObject`로 확인한다. **검증이 실패해도 기존 안전 검사를 약화하거나 우회하지 않는다** | §4.6 |
+| GUID | 원하는 GUID를 다 찾아 **멈춘 탐색**과 **전부 훑어 중복을 확인한 탐색**을 구분한다. 중복을 확인하지 못했으면 유일하다고 주장하지 않는다. 범위가 불완전하면 "없음"으로 단정하지 않는다. ERROR/WARN/INFO/UNKNOWN을 구분한다 | §4.7 |
+| 샌드박스·정답 | 손상 파일은 `Assets` 밖(`ctx-sandbox/Broken/`)에 두어 Unity가 import하지 않게 한다. 왕복용 복사본에는 `.meta`를 복사하지 않아 GUID 중복을 막는다. 정답 해시는 에셋뿐 아니라 스크립트·`.meta`·설정·추출기 코드에도 건다. 해시가 맞지 않으면 오래된 정답을 쓰지 않는다. 실패 보고서와 로그는 커밋 전에 개인정보·로컬 경로·인증 정보를 지운다(스크립트가 치환하고 `sandboxctl verify`가 검사). 자동 생성 산출물도 커밋 전에 변경 범위를 검토한다 | §4.4, §4.5, §4.10 |
+| M1.5 벤치마크 | M1 기능으로 평가할 수 있는 작업만 쓴다(§6.2). 모델·설정·프롬프트·초기 상태·설치된 Skill·Unity 수정 도구·테스트 조건·완료 판정 기준은 고정하고, unity-ctx 기능만 바꾼다. 정확성·활용성이 토큰 절감보다 우선이다 | §6.2 |
+| 명령 이름 | §15의 이름을 승인. `changes --against`(짧은 형태)도 승인. 마일스톤 배치는 유지 | §15 |
+
 ## 0. 목적과 범위
 
 unity-ctx는 AI가 Unity의 공간·구조 정보를 몰라서 3D 오브젝트를 잘못 배치하는 문제에서 출발했다. 이 계획은 대상을 **Unity 프로젝트의 직렬화 정보 전반**으로 넓힌다. AI가 씬·프리팹·UI·ScriptableObject를 고치기 전에 필요한 정보를 정확하게, 그리고 적은 토큰으로 알게 하는 것이 목표다. 특정 게임이나 패키지에 맞춘 도구가 아니라 **범용 Unity Context Layer**를 지향한다.
 
 ### 0.1 대상 환경
-- Unity 6 기반 3D 게임. uGUI/TextMeshPro, Animator, Input System, Netcode for GameObjects(NGO)를 쓴다.
+- Unity 6 기반 3D 게임. uGUI/TextMeshPro, Animator, Input System, Netcode for GameObjects(NGO)를 쓴다. 검증 프로젝트에는 NGO를 넣지 않는다.
 - AI는 C# 작성과 함께 Scene, Prefab, UI, ScriptableObject도 직접 수정한다.
 - NGO는 게임에서 쓰지만, unity-ctx는 NGO 컴포넌트를 일반 MonoBehaviour로 다룬다(§0.2).
 
@@ -56,7 +75,8 @@ unity-ctx는 AI가 Unity의 공간·구조 정보를 몰라서 3D 오브젝트�
 | 확정할 수 없으면 추측하지 않음 | 모르는 값은 `UNKNOWN reason=<코드>`로 표시한다. 검색 범위가 불완전하면 "없음"으로 단정하지 않는다(§2.6). 이유 코드는 §2.7의 고정 목록에서만 고른다 |
 | 정확성이 토큰 절감보다 먼저 | 정답 비교에서 오답 0건이 모든 기능의 통과 조건이다. 토큰 수는 기록하지만 목표치로 쓰지 않는다(§12) |
 | 기존 파서와 안전 검증 계층 재사용 | 새 로직은 `parser.Block`, `document.Doc`을 입력으로 받는 순수 함수로 만든다. 무결성은 `safety.CheckBytes`, 참조 추출은 `safety.ExtractRefs`를 쓴다 |
-| 영구 캐시·인덱스는 필요가 입증된 뒤에만 | 명령 한 번의 실행 안에서만 메모리에 둔다. 성능 예산(§2.9)을 넘는 측정 결과가 나와야 캐시를 검토한다. 기존 `index` 명령은 확장하지 않는다 |
+| 영구 캐시·인덱스는 필요가 입증된 뒤에만 | 명령 한 번의 실행 안에서만 메모리에 둔다. 성능 예산(§2.9)을 넘는 측정 결과가 나와야 캐시를 검토한다. 기존 `index` 명령은 확장하지 않는다. 벡터 DB도 같다 |
+| 외부 LLM 의존 기능 없음 | unity-ctx는 모델을 호출하지 않는다. 모델은 벤치마크(M1.5, M5)에서 unity-ctx를 쓰는 쪽에만 있다 |
 | CLI·MCP 출력은 간결하고 결정론적 | 줄 단위 `KEY=value` 형식, 명시한 정렬 규칙, 출력량 상한, 같은 입력이면 바이트 단위로 같은 출력. 테스트로 강제한다 |
 | 실제 Unity 프로젝트로 검증 | M0의 `ctx-sandbox`와 정답 추출기, Unity 왕복 검증, testplay-runner 인수 테스트로 확인한다 |
 | 하위 호환 유지 | §2.4의 규칙. 기존 골든 테스트는 의도한 "키 추가"가 아니면 바뀌면 안 된다 |
@@ -159,10 +179,9 @@ internal/sandboxgt   테스트 전용: 정답 JSON 로더, 해시 검사, 비교
 
 ### 2.8 토큰 측정의 구분
 - **`est_tokens`:** 지금 `contextpack.EstimateTokens`(바이트 수 ÷ 4)로 계산하는 값이다. 출력 예산 집행과 회귀 비교에만 쓰고, 출력과 문서에서 항상 `est_` 접두어를 붙인다.
-- **실제 모델 토큰:** 두 가지로 잰다.
-  1. 출력 하나의 정확한 토큰 수: Anthropic `messages/count_tokens` 엔드포인트(모델별 값). `est_tokens`와의 비율을 보정 자료로 기록한다.
-  2. 작업 전체 사용량: Agent 실행 기록의 `usage`(입력, 캐시 읽기·쓰기, 출력)를 그대로 합산한다.
-- 두 값을 섞어 하나의 숫자로 보고하지 않는다. 실제 측정은 API 키나 Claude Code 실행 환경이 필요하므로 M1.5부터 한다. M0 기준선은 `est_tokens`만 기록한다.
+- **실제 모델 토큰:** 작업 전체 사용량만 잰다. Claude Code headless 실행 기록의 `usage`(입력, 캐시 읽기, 캐시 쓰기, 출력)를 항목별로 합산한다. 유료 API(`count_tokens` 포함)는 쓰지 않는다.
+- **출력 하나의 토큰:** API 없이 정확히 잴 수 없으므로 `est_tokens`로만 기록하고 "추정"으로 표시한다.
+- 두 값을 섞어 하나의 숫자로 보고하지 않는다. 실제 측정은 M1.5부터 한다. M0에서는 모델 토큰 측정을 구현하지 않는다.
 
 ### 2.9 성능 예산 (캐시 도입 여부의 기준)
 - 단일 파일 명령(트리, 참조 해석 포함): 검증 프로젝트에서 300ms 이하, 10만 파일 합성 프로젝트에서 1초 이하.
@@ -233,13 +252,13 @@ M0가 끝나면 **"unity-ctx의 답이 실제 Unity의 답과 같은가"를 Edit
 
 | ID | 작업 | 산출물 |
 |---|---|---|
-| M0-1 | 기존 브랜치 회귀 검증 | 출력 차이 감사 보고서, Unity 왕복 검증 결과 |
-| M0-2 | `ctx-sandbox` 자동 생성 | Unity 프로젝트 골격, C# 생성기, 생성된 에셋(커밋) |
-| M0-3 | 정답(Ground Truth) 추출기 | C# 추출기, `GroundTruth/*.json`(커밋) |
-| M0-4 | 파생 데이터와 왕복 준비 | Go 도구 `sandboxctl`, 손상 파일, 왕복 기대값 |
-| M0-5 | 공통 참조 해석 기반 | `internal/project`, `internal/finding`, `deps.ResolveGUIDs`, `internal/assetref` 기본형, `internal/sandboxgt` |
-| M0-6 | 기준선 측정 | 시간·`est_tokens` 기준선, 10만 파일 합성 프로젝트 생성기 |
-| M0-7 | testplay-runner 활용 범위 | 범위 문서, 샌드박스 스모크 테스트 |
+| M0-1 | 기존 브랜치 회귀 검증 | 출력 차이 감사(`tools/regress/compare.sh`, 결과는 `M0-LOG.md`), Unity 왕복 검증 결과 |
+| M0-2 | `ctx-sandbox` 최소 생성(Core) | Unity 프로젝트 골격, C# 생성기, 생성된 에셋(커밋) |
+| M0-3 | 기본 정답(Ground Truth) 추출기 | C# 추출기, `GroundTruth/*.json`(커밋) |
+| M0-4 | 파생 데이터와 왕복 검증 | Go 도구 `sandboxctl`, 손상 파일, 왕복 기대값 |
+| M0-5 | 공통 프로젝트 탐색·참조 해석 기반 | `internal/project`, `internal/finding`, `deps.ResolveGUIDs`, `internal/assetref` 기본형, `internal/sandboxgt` |
+| ~~M0-6~~ | 기준선 측정 | **M1.5로 미룸**(승인 결정). 10만 파일 합성 프로젝트는 성능 예산이 문제 될 때 |
+| ~~M0-7~~ | testplay-runner | **M1.5로 미룸**. 인수 테스트 용도(§4.9)는 그대로 |
 
 ### 4.2 어디서 실행하는가
 
@@ -266,15 +285,14 @@ Unity는 라이선스 활성화가 필요하고 이 세션에는 Unity가 없다
 **저장소 배치**
 ```
 ctx-sandbox/                       Unity 프로젝트
-  Assets/CtxSandbox/Editor/        생성기·추출기 C# (Editor 전용 asmdef, 패키지 API는 리플렉션으로만 접근)
+  Assets/CtxSandbox/Editor/        생성기·추출기 C# (asmdef 없음: Editor 폴더라 Editor 어셈블리로 컴파일됨)
   Assets/CtxSandbox/Runtime/       샘플 MonoBehaviour·ScriptableObject (고정 GUID .meta를 직접 커밋)
-  Assets/CtxSandbox/Tests/         testplay 스모크용 EditMode 테스트
   Assets/Generated/                생성기가 만든 에셋 (커밋)
-  Assets/Derived/Broken/           sandboxctl이 만든 손상 파일 (커밋)
-  Assets/Derived/RoundTrip/        왕복 검증용 임시 파일 (커밋하지 않음)
-  GroundTruth/                     추출기 산출물. Assets 밖이라 Unity가 import하지 않음 (커밋)
+  Assets/_RoundTrip/               왕복 검증용 복사본. .meta는 복사하지 않음 (커밋하지 않음)
+  Broken/                          sandboxctl이 만든 손상 파일. Assets 밖이라 Unity가 import하지 않음 (커밋)
+  GroundTruth/                     추출기 산출물. Assets 밖 (커밋)
   Packages/manifest.json, packages-lock.json, ProjectSettings/   (커밋)
-  .gitignore                       Library/ Temp/ Logs/ UserSettings/ obj/ *.csproj *.sln .testplay/ Assets/Derived/RoundTrip/
+  .gitignore                       Library/ Temp/ Logs/ UserSettings/ obj/ *.csproj *.sln Assets/_RoundTrip/
 tools/sandbox/run.ps1              사용자 PC 실행 진입점 (Windows PowerShell 5.1 호환)
 tools/sandbox/cmd/sandboxctl       Go: derive / roundtrip / verify / bench
 ```
@@ -296,7 +314,7 @@ tools/sandbox/cmd/sandboxctl       Go: derive / roundtrip / verify / bench
 - 스크립트 GUID는 직접 쓴 `.meta`로 고정한다. 정답과 테스트에서 스크립트 GUID를 상수로 쓸 수 있다.
 - 결과 보고: `GroundTruth/_run/generate.json`(nonce, 항목별 생성·SKIPPED, 오류).
 
-**생성 목록**
+**생성 목록** — M0에서는 Core 행만 만든다(`Nested`는 1단만). 확장 행과 음성 행 중 Unity가 만들어야 하는 것은 해당 마일스톤에서 추가한다.
 
 | 분류 | 생성물 | 확인하려는 것 |
 |---|---|---|
@@ -328,7 +346,7 @@ tools/sandbox/cmd/sandboxctl       Go: derive / roundtrip / verify / bench
 - Unity 버전(`Application.unityVersion`), 에디터 OS, 설치된 에디터 목록(run 스크립트가 넘김)
 - 패키지: 이름·버전·출처(`PackageInfo.GetAllRegisteredPackages`)
 - 프로젝트 설정 요약: 직렬화 모드, 입력 처리 방식
-- **원본 파일 해시:** `Assets/Generated`, `Assets/Derived/Broken`, `ProjectSettings/*.asset`, `Packages/*.json`의 모든 파일에 대해 경로·바이트 수·SHA-256
+- **원본 파일 해시:** `Assets/Generated`, `Assets/CtxSandbox`(생성기·추출기·샘플 스크립트와 `.meta`), `Broken`, `ProjectSettings/*.asset`, `Packages/*.json`의 모든 파일에 대해 경로·바이트 수·SHA-256
 
 **`assets/<경로>.json`(에셋별 Unity 해석)**
 - 객체 목록: `GlobalObjectId`, 파일 안 로컬 ID(`AssetDatabase.TryGetGUIDAndLocalFileIdentifier`가 되는 경우), 타입, 스크립트 경로, 이름, 계층 경로, 부모, 형제 순서, 활성, 태그, 레이어
@@ -346,11 +364,11 @@ tools/sandbox/cmd/sandboxctl       Go: derive / roundtrip / verify / bench
 **`roundtrip.json`과 `_run/extract.json`** — §4.6과 §4.10 참고.
 
 **Go 쪽 검사(`internal/sandboxgt`)**
-- 정답의 파일 해시가 현재 파일과 다르면 테스트가 "정답이 오래됨, run 스크립트를 다시 실행" 메시지로 실패한다.
-- 정답 파일이 없으면 Skip하지 않고 실패한다. 필수 데이터로 커밋한다.
+- 정답의 파일 해시가 현재 파일과 다르면 테스트가 "정답이 오래됨, run 스크립트를 다시 실행" 메시지로 실패한다. 오래된 정답으로 비교하지 않는다.
+- `GroundTruth/` 폴더 자체가 없을 때만(첫 실행 전) Skip한다. 폴더가 있는데 파일이 빠졌거나 스키마가 다르면 실패한다.
 
 ### 4.6 M0-4 파생 데이터와 Unity 왕복 검증
-**`sandboxctl derive`(Go, 결정론적)** — 생성된 파일을 복사해 결함 하나씩을 넣은 `Assets/Derived/Broken/*`를 만든다.
+**`sandboxctl derive`(Go, 결정론적)** — 생성된 파일을 복사해 결함 하나씩을 넣은 `Broken/*`(Assets 밖)를 만든다.
 
 | 결함 | unity-ctx에 기대하는 답 |
 |---|---|
@@ -361,9 +379,9 @@ tools/sandbox/cmd/sandboxctl       Go: derive / roundtrip / verify / bench
 | 모르는 SerializeReference 타입 | `UNKNOWN reason=managed_reference` |
 | 모르는 클래스 ID | `UNKNOWN reason=unsupported_class` |
 
-- 기대 답은 `Derived/manifest.json`에 적는다. 이 표는 unity-ctx가 지켜야 할 규격이고, Unity가 그 파일을 어떻게 읽는지는 정답 추출기가 따로 기록한다.
+- 기대 답은 `Broken/manifest.json`에 적는다. 이 표는 unity-ctx가 지켜야 할 규격이고, Unity가 그 파일을 어떻게 읽는지는 정답 추출기가 따로 기록한다.
 
-**`sandboxctl roundtrip prepare`** — 방금 빌드한 unity-ctx로 생성된 파일의 복사본(`Assets/Derived/RoundTrip/`)에 실제 `--write`를 적용한다. 적용 대상은 아래와 같고, 기대값을 `roundtrip-expect.json`에 적는다.
+**`sandboxctl roundtrip prepare`** — 방금 빌드한 unity-ctx로 생성된 파일의 복사본(`Assets/_RoundTrip/`, `.meta` 없음)에 실제 `--write`를 적용한다. 적용 대상은 아래와 같고, 기대값을 `roundtrip-expect.json`에 적는다. 미지원 쓰기(참조 필드, stripped 객체, 중첩 프리팹 안쪽 객체 등)는 거부 코드와 **원본 바이트가 그대로인지**를 기록한다.
 - `asset set`: int, float, bool, string, 여러 줄 문자열, 목록 원소, 인라인 맵 멤버, `--as`
 - `prefab set`, `scene set`(일반 블록, 프리팹 인스턴스 오버라이드의 스칼라·참조·배열)
 - `scene apply`(place_prefab, reparent, delete)
@@ -429,15 +447,14 @@ testplay-runner(`Kubonsang/testplay-runner`, 현재 v0.13.0)는 Unity Test Frame
 
 | 단계 | 실행 | 내용 |
 |---|---|---|
-| 0 | 스크립트 | 사전 점검: 설치된 Unity 6 에디터 목록(Hub 기본 경로와 사용자 지정 설치 위치), Go·git 존재, `ctx-sandbox`를 Editor가 열고 있지 않은지(`Temp/UnityLockfile`), 작업 트리 상태. 에디터는 `ProjectVersion.txt` 버전이 있으면 그것을, 없으면 `-UnityVersion` 인수나 가장 높은 6000.x를 쓰고, 선택 결과를 출력한다 |
+| 0 | 스크립트 | 사전 점검: 설치된 에디터 목록 출력(Hub 기본 경로와 사용자 지정 설치 위치), Go·git 존재, `ctx-sandbox`를 Editor가 열고 있지 않은지(`Temp/UnityLockfile`), 작업 트리 상태. 에디터는 `ProjectVersion.txt` 버전이 있으면 그것만 쓰고(없으면 중단), 없으면 6000.*이 하나일 때 그것을, 여럿이면 사용자에게 고르게 한다(`-UnityVersion`으로 지정 가능). 가장 높은 버전 자동 선택·자동 업그레이드 없음 |
 | 1 | Go | `unity-ctx`, `sandboxctl` 빌드 |
 | 2 | Unity | (첫 실행만) `-createProject`로 골격 생성 후 복사 |
 | 3 | Unity | 패키지 확인·추가 |
 | 4 | Unity | 생성기 |
 | 5 | Go | `sandboxctl derive`, `sandboxctl roundtrip prepare` |
 | 6 | Unity | 정답 추출 + 왕복 확인 |
-| 7 | testplay | `testplay check`, 스모크 테스트 |
-| 8 | Go | `sandboxctl bench`, `sandboxctl verify`(nonce·해시·보고서 확인), 요약 출력 |
+| 7 | Go | `sandboxctl verify`(nonce·해시·GUID 유일성·보고서 개인정보 검사), 요약 출력 |
 
 - **Unity 종료 코드만 믿지 않는다.** 단계마다 nonce를 넘기고, 그 nonce가 적힌 결과 파일이 있어야 성공으로 본다.
 - **실패하면 그 단계에서 멈추되 보고서는 남긴다.** `GroundTruth/_run/`에 단계별 상태, 컴파일 오류, `Editor.log`에서 뽑은 오류 줄을 남긴다. 다음 경우는 원인을 구분해 메시지로 알린다:
@@ -461,13 +478,13 @@ testplay-runner(`Kubonsang/testplay-runner`, 현재 v0.13.0)는 Unity Test Frame
 
 **사용자가 할 일은 Unity가 필요한 단계를 실행하는 것 하나뿐이다.** 방법은 둘 중 하나다.
 
-**경로 A — PC 폴더를 이 세션에 연결 (가능하면 권장)**
+**경로 A — PC 폴더를 이 세션에 연결 (나중에 검토)**
 1. Claude 데스크톱 앱 → 설정 → Claude Code → Remote Control에서 unity-ctx 클론 폴더를 추가한다(1회).
 2. 내가 그 폴더 연결을 요청하면 승인한다(연결할 때마다 1회).
 
 그 뒤의 실행, 컴파일 오류 수정, 재실행, 커밋은 내가 한다. 다만 추가한 폴더를 클라우드 세션에서 쓸 수 있는지는 추가한 뒤에야 확인된다.
 
-**경로 C — 스크립트를 직접 실행 (항상 가능, 기본)**
+**경로 C — 스크립트를 직접 실행 (M0에서 쓰는 경로)**
 
 M0 코드를 푸시한 뒤 요청할 절차다(Windows PowerShell, unity-ctx 클론 폴더에서 실행):
 ```powershell
@@ -491,22 +508,23 @@ git push
 5. M0 완료 보고. 그다음 M1을 시작한다.
 
 ### 4.13 완료 조건
-- [ ] `docs/REGRESSION-M0.md`: 모든 출력 차이에 원인 커밋이 붙어 있고, 의도하지 않은 차이는 0건(발견된 것은 수정 완료)
+- [ ] 출력 차이 감사: 모든 차이가 의도한 변경이고, 의도하지 않은 차이는 0건(발견된 것은 수정 완료). 결과는 `M0-LOG.md`
 - [ ] Linux·Windows CI 통과, gofmt 검사 추가
 - [ ] `ctx-sandbox`와 `GroundTruth/`가 커밋됨. `manifest.json`에 Unity·패키지·추출기 버전과 모든 원본 파일 해시가 있음
-- [ ] 생성 목록(§4.4)의 Core 항목은 전부 생성됨. 확장 항목 중 SKIPPED가 있으면 원인과 대체 계획이 기록됨
-- [ ] 왕복 검증: 모든 쓰기 사례에서 import 오류 0, 값 일치, 재직렬화 차이 0(또는 문서화된 잡음만)
-- [ ] 기존 명령 대 정답 비교: 오답 0건
-- [ ] `nested_fileid`, `active_profile_storage`, `enums` 검사 결과가 기록되고, 이 계획서의 해당 규칙(§5, §7)에 반영됨
+- [ ] 생성 목록(§4.4)의 Core 항목이 생성됨. SKIPPED가 있으면 원인이 기록됨
+- [ ] 왕복 검증: 지원 쓰기는 import 오류 0, 값 일치, 재직렬화 차이 0(또는 문서화된 잡음만). 미지원 쓰기는 거부되고 원본이 그대로
+- [ ] 기존 명령 대 정답 비교: 오답 0건. Core 일반 데이터의 해석 성공률과 UNKNOWN 비율을 함께 보고
+- [ ] `nested_fileid` 검사 결과(1단 중첩)가 기록됨
 - [ ] `project.Open`, `Coverage`, `ResolveGUIDs`, `assetref.Resolve` 단위 테스트 통과, 기존 `ResolveScripts` 테스트 무변경 통과
 - [ ] `script=` 표기 정리가 골든 테스트·문서·스킬에 반영됨
-- [ ] testplay 스모크 결과가 기록됨(통과 여부와 별도로 연동 경로 확인)
-- [ ] 기준선 수치가 `docs/TESTING.md`에 있음(`est_` 표기)
+- [ ] 커밋한 보고서·로그에 로컬 경로·사용자 이름·인증 정보가 없음(`sandboxctl verify` 통과)
 
 ### 4.14 M0에서 하지 않는 것
 - 새 사용자 명령(`project info` 등)은 M1부터다.
 - 계층 헬퍼를 `internal/hierarchy`로 옮기는 일, 서브 에셋 이름 해석은 M1에서 한다.
-- 실제 모델 토큰 측정은 M1.5에서 한다.
+- 실제 모델 토큰 측정, testplay 스모크, 기준선 측정은 M1.5에서 한다.
+- Animator·Input System·Build Profiles·렌더 파이프라인 생성과 정답(`active_profile_storage`, `enums` 포함)은 그 기능의 마일스톤에서 한다.
+- 2단 이상 중첩 프리팹 체인, 10만 파일 합성 프로젝트, 전체 명령 행렬 감사는 필요해질 때 한다.
 - GameCI 기반 지속 검증은 필요해질 때(M5 이후) 다시 검토한다.
 
 ## 5. M1 — 처음 들어왔을 때 파악하기
@@ -601,7 +619,7 @@ OK field=weapon value={fileID: 1161…, guid: 3c9e…, type: 3} ref=Assets/Prefa
 - **테스트:**
   - 리졸버 표 테스트(로컬, 외부, 서브 에셋, 내장, 없음, 범위 불완전)
   - 샌드박스의 모든 참조와 UnityEvent를 정답과 비교: **일치율 100%, 나머지는 반드시 UNKNOWN, 틀린 대상은 0건**
-  - Broken 파일들이 `Derived/manifest.json`의 기대 답과 같은지
+  - Broken 파일들이 `Broken/manifest.json`의 기대 답과 같은지
   - 프로젝트 밖에서 `get`, `inspect` 출력이 지금과 같은지
 - **완료 조건:** 위 테스트 통과, `--json` 지원, 출력 상한 적용.
 
@@ -665,21 +683,20 @@ OMITTED reason=depth nodes=16
 - 이름 일치 기반 우선 정렬 같은 v2 규칙은 M3에서 넣는다.
 
 ### 6.2 Agent 활용 검증
-- **작업:** `ctx-sandbox` 복사본에서 하는 대표 작업 5개.
-  1. 버튼 onClick에 메서드 연결
-  2. Variant 인스턴스 값 수정
-  3. Animator 파라미터를 확인한 뒤 C# 작성
-  4. 깨진 참조를 찾아 고치기
-  5. UI 계층에 요소 추가
+- **작업:** `ctx-sandbox` 복사본에서, M1 기능으로 평가할 수 있는 작업만 쓴다.
+  1. 처음 보는 프로젝트의 설정 파악
+  2. Scene 계층·컴포넌트 구조 파악
+  3. Button의 UnityEvent 확인
+  4. 컴포넌트가 참조하는 에셋·오브젝트 확인
+  5. 이름이 중복된 오브젝트를 정확히 식별
+- **고정 조건:** 모델과 설정, 프롬프트, 초기 상태, 설치된 Skill, Unity 수정 도구, 테스트 조건, 완료 판정 기준. 바꾸는 것은 unity-ctx 기능뿐이다.
 - **작업마다 미리 정해 두는 것:**
   - 필수 정보 목록: 정답에서 뽑은 사실들
   - testplay 인수 테스트: EditMode 또는 PlayMode
   - 기대 변경: 정답 차이
-- **비교 조건:** (a) 기존 unity-ctx만, (b) M1 기능 + Context Pack Lite. 같은 모델, 같은 지시문, 조건마다 3회씩 실행한다.
-- **기록:** §12의 측정 항목 전부. 실제 토큰은 실행 기록의 `usage`로, 출력 하나의 정확한 토큰은 `count_tokens`로 잰다(§2.8).
-- **실행 환경:** Unity 인수 테스트와 모델 접근이 필요하다. 사용자 PC(경로 A)나 사용자 PC의 Claude Code 세션에서 돌린다. M1.5 착수 때 다음을 결정한다(§15).
-  - 모델 접근 방법: Claude Code headless 실행, 또는 API 키
-  - 비용 상한
+- **비교 조건:** (a) 기존 unity-ctx만, (b) M1 기능 + Context Pack Lite. 조건마다 예비 1회를 돌려 정상이면 3회씩 실행한다.
+- **기록:** §12의 측정 항목 전부. 실제 토큰은 실행 기록의 `usage`로, 출력 하나의 토큰은 `est_tokens`(추정)로 기록한다(§2.8).
+- **실행 환경:** Claude Code headless, 기존 구독. 별도 API 키·유료 API는 쓰지 않는다(추가 비용 상한 $0). 본 실행 전에 예상 사용량과 구독 한도 영향을 사용자에게 보고하고, 대규모 반복이나 비용이 생기는 방식은 승인을 받는다.
 - **산출물:** `docs/EVAL-M1.5.md`(조건별 결과, 실패 사례 분석, M2·M3 조정안).
 - **완료 조건:**
   - (b)의 잘못된 정보 건수 0, 작업 성공률이 (a) 이상
@@ -960,12 +977,14 @@ INFO EVENT_LISTENER_OFF count=1 files=Assets/Scenes/Main.unity
 | 2 | 기존 기능 회귀 여부 | 의도하지 않은 출력 변화, 쓰기 결과의 Unity 오류 | 골든 테스트, 출력 차이 감사, Unity 왕복 검증 |
 | 3 | 최종 작업 성공률 | 작업을 끝까지 올바르게 마친 비율 | testplay 인수 테스트 통과 + 기대 변경과 정답 차이 일치 + 새 ERROR 없음(health) |
 | 4 | 작업 관련 필수 정보 포함률 | 미리 정한 필수 사실 중 Agent가 본 도구 출력에 들어 있던 비율 | 작업별 필수 정보 목록(정답에서 생성)과 실행 기록 대조. Context Pack은 결정론적으로 검사 |
-| 5 | 추가 도구 호출 횟수 | 첫 컨텍스트 호출 이후의 도구 호출 수(종류별: unity-ctx, 원본 YAML 읽기, 검색 등) | 실행 기록 집계 |
-| 6 | 전체 작업 시간 | 시작부터 최종 답까지의 실제 시간. Unity 인수 테스트 시간은 따로 | 실행 기록의 시간, testplay 결과의 시간 |
-| 7 | 실제 토큰 사용량 | 모델이 보고한 입력(캐시 읽기·쓰기 구분)·출력 토큰 | 실행 기록의 `usage`, 출력별 `count_tokens`. `est_tokens`와 섞지 않음(§2.8) |
+| 5 | 정보 해석 성공률, UNKNOWN 비율 | Core 일반 데이터 중 값을 확정해 낸 비율, UNKNOWN으로 남긴 비율. 미지원 데이터의 UNKNOWN은 따로 센다 | 정답 비교 테스트. 전부 UNKNOWN이면 1이 0건이어도 통과가 아님 |
+| 6 | 추가 도구 호출 횟수 | 첫 컨텍스트 호출 이후의 도구 호출 수(종류별: unity-ctx, 원본 YAML 읽기, 검색 등) | 실행 기록 집계 |
+| 7 | 전체 작업 시간 | 시작부터 최종 답까지의 실제 시간. Unity 인수 테스트 시간은 따로 | 실행 기록의 시간, testplay 결과의 시간 |
+| 8 | 실제 토큰 사용량 | 모델이 보고한 입력·출력·캐시 읽기·캐시 쓰기 토큰 | Claude Code headless 실행 기록의 `usage` |
+| 9 | 추정 토큰 | 도구 출력 하나하나의 `est_tokens` | unity-ctx 출력 기록. 8과 섞지 않음(§2.8) |
 
 - 1과 2는 **게이트**다. 0건이 아니면 다음 단계로 가지 않는다.
-- 토큰 절감률 목표는 두지 않는다. 1~4가 같거나 나을 때만 5~7을 비교해 개선으로 본다.
+- 토큰 절감률 목표는 두지 않는다. 1~5가 같거나 나을 때만 6~9를 비교해 개선으로 본다.
 
 ## 13. 테스트 전략 총괄
 
@@ -973,8 +992,8 @@ INFO EVENT_LISTENER_OFF count=1 files=Assets/Scenes/Main.unity
 |---|---|---|
 | 단위 | 새 패키지의 순수 함수(리더, 해석, 트리, 체인, diff 분류, 선별기) | `internal/<pkg>/*_test.go` |
 | 골든 | CLI·서비스 출력 바이트 일치 | `internal/cli/run_test.go`, `internal/app/service_test.go` |
-| 정답 비교 | 샌드박스 정답 JSON과 비교. 정답이 없으면 Skip이 아니라 실패, 해시가 다르면 "정답이 오래됨"으로 실패 | `internal/<pkg>/sandbox_test.go` + `internal/sandboxgt` |
-| 규격 | 손상 파일의 기대 답(`Derived/manifest.json`) | 기능별 sandbox 테스트 |
+| 정답 비교 | 샌드박스 정답 JSON과 비교. `GroundTruth/`가 없을 때(첫 실행 전)만 Skip, 해시가 다르면 "정답이 오래됨"으로 실패 | `internal/<pkg>/sandbox_test.go` + `internal/sandboxgt` |
+| 규격 | 손상 파일의 기대 답(`Broken/manifest.json`) | 기능별 sandbox 테스트 |
 | Unity 왕복 | unity-ctx 쓰기 결과를 Unity가 오류 없이 읽고 같은 값을 보는지 | `run` 스크립트(사용자 PC), 결과는 `roundtrip.json`으로 CI에서 검사 |
 | 호환 | 프로젝트 밖 출력 무변경, 기존 골든 무변경, `--include`/`--against-*` 없을 때 무변경, MCP 기존 도구 무변경 | 기존 테스트 + 추가 단언 |
 | 결정론 | 반복 실행, 블록 순서 섞기, 파일 순회 순서 무관 | 기능별 1개 이상 |
@@ -1009,10 +1028,11 @@ INFO EVENT_LISTENER_OFF count=1 files=Assets/Scenes/Main.unity
 4. 개발 순서: M0 → M1 → M1.5 → M2 → M3 → M4 → M5.
 5. 측정 항목과 우선순위는 §12와 같다.
 
+**확정(2판 승인):** 맨 위 "2판 승인 결정" 표. 경로 C, 버전 선택 규칙, Claude Code headless + 추가 API 비용 $0, M0 범위 축소.
+
 **남은 결정:**
-1. **M0 Unity 실행 경로:** 경로 A(PC 폴더 연결) 또는 경로 C(스크립트 직접 실행). 정하지 않으면 C로 진행한다.
-2. **검증 Unity 버전:** 첫 실행 결과(설치된 Unity 6 LTS)로 확정한다. 여러 개가 설치돼 있으면 어떤 것을 쓸지.
-3. **M1.5 실행 환경과 비용 상한:** 모델 접근 방법(Claude Code headless 또는 API 키), 작업당 실행 횟수, 비용 상한. M1.5 착수 때 정한다.
+1. **검증 Unity 버전:** 첫 실행에서 정해진다(여럿이면 사용자가 고름).
+2. **M1.5 본 실행 규모:** 예비 실행 뒤 예상 사용량을 보고하고 승인받는다.
 
 **후속 후보(이번 범위 밖):**
 - C# 필드와 YAML 필드 일치 검사(이름 변경 시 값 초기화 경고). Health 항목으로 추가.
