@@ -1,0 +1,20 @@
+# Temporary: runs the suite on Windows once for this branch, then is deleted.
+name: Windows probe (temporary)
+
+on:
+  push:
+    branches: [claude/friendly-wozniak-2nyp6y]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - run: go vet ./...
+      - run: go test -count=1 ./...
