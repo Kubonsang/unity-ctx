@@ -52,8 +52,50 @@ func rewriteScalarField(input []byte, block parser.Block, fieldPath, rendered st
 		return nil, fmt.Errorf("FIELD_NOT_REWRITABLE field=%s", fieldPath)
 	}
 
+	// A scalar Unity wrapped across lines must be replaced as a whole: leaving
+	// its continuation lines behind would silently splice them onto the new
+	// value (or leave a dangling closing quote).
+	end := scalarContinuationEnd(lines, lineIndex)
 	lines[lineIndex].content = rewriteLineScalar(line, colon, rendered)
+	if end > lineIndex+1 {
+		lines[lineIndex].ending = lines[end-1].ending
+		lines = append(lines[:lineIndex+1], lines[end:]...)
+	}
 	return joinLines(lines), nil
+}
+
+// scalarContinuationEnd returns the exclusive end of the lines that belong to
+// the inline scalar on lines[index] (index+1 when it is a single line). Only a
+// key that carries an inline value can have continuation lines; a bare `key:`
+// introduces nested content instead.
+func scalarContinuationEnd(lines []preservedLine, index int) int {
+	line := lines[index].content
+	colon := strings.Index(line, ":")
+	if colon == -1 || strings.TrimSpace(line[colon+1:]) == "" {
+		return index + 1
+	}
+	contents := make([]string, len(lines))
+	for i := range lines {
+		contents[i] = lines[i].content
+	}
+	end := parser.ContinuationEnd(contents, index+1, keyColumn(line))
+	if end < index+1 {
+		return index + 1
+	}
+	return end
+}
+
+// keyColumn is the column of the mapping key on a `key: value` or
+// `- key: value` line.
+func keyColumn(line string) int {
+	column := leadingSpaces(line)
+	if strings.HasPrefix(line[column:], "- ") {
+		column += 2
+		for column < len(line) && line[column] == ' ' {
+			column++
+		}
+	}
+	return column
 }
 
 func renderedScalarValue(input []byte, block parser.Block, fieldPath, fallback string) string {
@@ -65,7 +107,7 @@ func renderedScalarValue(input []byte, block parser.Block, fieldPath, fallback s
 
 	line := lines[lineIndex].content
 	colon := strings.Index(line, ":")
-	if colon == -1 {
+	if colon == -1 || scalarContinuationEnd(lines, lineIndex) > lineIndex+1 {
 		return fallback
 	}
 

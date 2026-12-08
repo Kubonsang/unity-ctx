@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -3760,20 +3761,50 @@ func writePrefabSetProjectTarget(t *testing.T, prefabPath, guid string) {
 	}
 }
 
+// cliBinary is built once per test binary (see TestMain/buildCLI): rebuilding
+// it for every runCLI call made this package's suite take over a minute.
+var (
+	cliBuildOnce sync.Once
+	cliBuildDir  string
+	cliBinary    string
+	cliBuildErr  error
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if cliBuildDir != "" {
+		_ = os.RemoveAll(cliBuildDir)
+	}
+	os.Exit(code)
+}
+
 func buildCLI(t *testing.T) string {
 	t.Helper()
 
-	binary := filepath.Join(t.TempDir(), "unity-ctx")
-	cmd := exec.Command("go", "build", "-o", binary, "./cmd/unity-ctx")
-	cmd.Dir = repoRoot(t)
+	cliBuildOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "unity-ctx-cli-test-*")
+		if err != nil {
+			cliBuildErr = err
+			return
+		}
+		cliBuildDir = dir
+		binary := filepath.Join(dir, "unity-ctx")
+		cmd := exec.Command("go", "build", "-o", binary, "./cmd/unity-ctx")
+		cmd.Dir = repoRoot(t)
 
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("build cli: %v: %s", err, stderr.String())
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			cliBuildErr = fmt.Errorf("%v: %s", err, stderr.String())
+			return
+		}
+		cliBinary = binary
+	})
+	if cliBuildErr != nil {
+		t.Fatalf("build cli: %v", cliBuildErr)
 	}
 
-	return binary
+	return cliBinary
 }
 
 func TestMetaGUIDResolvesFromMetaFile(t *testing.T) {

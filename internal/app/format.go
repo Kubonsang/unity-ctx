@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/Kubonsang/unity-ctx/internal/bench"
 	"github.com/Kubonsang/unity-ctx/internal/bounds"
@@ -600,6 +601,11 @@ func matchesSetValue(current any, raw string) bool {
 func formatValue(value any) string {
 	switch typed := value.(type) {
 	case string:
+		// Keep every result on one line: a value with a line break or other
+		// control character is shown escaped and quoted.
+		if strings.IndexFunc(typed, unicode.IsControl) >= 0 {
+			return strconv.Quote(typed)
+		}
 		return typed
 	case int64:
 		return strconv.FormatInt(typed, 10)

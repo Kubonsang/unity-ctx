@@ -318,8 +318,12 @@ func parseMap(lines []string, start, indent int) (map[string]any, int) {
 		}
 
 		if value != "" {
+			end := ContinuationEnd(lines, i+1, currentIndent)
+			if end > i+1 {
+				value = foldScalar(value, lines[i+1:end])
+			}
 			result[key] = parseValue(value)
-			i++
+			i = end
 			continue
 		}
 
@@ -389,15 +393,15 @@ func parseList(lines []string, start, indent int) ([]any, int) {
 			childIndent = leadingSpaces(strings.TrimRight(lines[next], "\r"))
 		}
 
-		if strings.HasPrefix(itemText, "{") && strings.HasSuffix(itemText, "}") {
+		// A scalar or flow item (`- text`, `- "quoted`, `- {fileID: 1,`) may
+		// wrap onto deeper-indented continuation lines; fold them in.
+		if isScalarListItem(itemText) {
+			end := ContinuationEnd(lines, i+1, currentIndent)
+			if end > i+1 {
+				itemText = foldScalar(itemText, lines[i+1:end])
+			}
 			result = append(result, parseValue(itemText))
-			i++
-			continue
-		}
-
-		if _, ok := parseQuotedString(itemText); ok {
-			result = append(result, parseValue(itemText))
-			i++
+			i = end
 			continue
 		}
 
@@ -411,6 +415,16 @@ func parseList(lines []string, start, indent int) ([]any, int) {
 
 			item := map[string]any{}
 			if value != "" {
+				// The first key sits at the dash column + 2; its inline value
+				// continues on lines indented deeper than that key.
+				end := ContinuationEnd(lines, i+1, currentIndent+2)
+				if end > i+1 {
+					value = foldScalar(value, lines[i+1:end])
+					next = nextContentLine(lines, end)
+					if next != -1 {
+						childIndent = leadingSpaces(strings.TrimRight(lines[next], "\r"))
+					}
+				}
 				item[key] = parseValue(value)
 				if next != -1 && childIndent > currentIndent {
 					childMap, nextIndex := parseMap(lines, next, childIndent)
@@ -422,7 +436,7 @@ func parseList(lines []string, start, indent int) ([]any, int) {
 					continue
 				}
 				result = append(result, item)
-				i++
+				i = end
 				continue
 			}
 
@@ -453,6 +467,22 @@ func parseList(lines []string, start, indent int) ([]any, int) {
 	}
 
 	return result, i
+}
+
+// isScalarListItem reports whether a `- ` item is a scalar or flow collection
+// rather than the first entry of a block mapping. Quoted and flow items are
+// recognised by their opening character so that an item whose text wraps onto
+// continuation lines (and so has no closing quote/brace on this line) is still
+// classified correctly.
+func isScalarListItem(itemText string) bool {
+	if itemText == "" {
+		return false
+	}
+	switch itemText[0] {
+	case '"', '\'', '{', '[':
+		return true
+	}
+	return !looksLikeListMapEntry(itemText)
 }
 
 // stripTrailingComment returns value with a top-level YAML comment removed. A
@@ -608,11 +638,7 @@ func parseQuotedString(value string) (string, bool) {
 	}
 
 	if value[0] == '"' && value[len(value)-1] == '"' {
-		unquoted, err := strconv.Unquote(value)
-		if err == nil {
-			return unquoted, true
-		}
-		return value[1 : len(value)-1], true
+		return unquoteYAMLDouble(value[1 : len(value)-1]), true
 	}
 
 	if value[0] == '\'' && value[len(value)-1] == '\'' {

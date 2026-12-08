@@ -643,3 +643,94 @@ func canonicalizeValue(sb *strings.Builder, value any, depth int) {
 		fmt.Fprintf(sb, "%s= %T:%#v\n", indent, v, v)
 	}
 }
+
+func TestParseFoldsMultilineScalars(t *testing.T) {
+	// Unity's emitter wraps long string scalars onto deeper-indented
+	// continuation lines. Reading only the first line silently truncates the
+	// value an agent sees and lets a set verify against the wrong text.
+	input := []byte("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &11400000\nMonoBehaviour:\n" +
+		"  m_Name: Items\n" +
+		"  tagline: A sturdy blade forged in the northern mountains. It has seen many battles\n" +
+		"    and still holds a keen edge.\n" +
+		"  lore: \"Line one\\nLine two keeps going\n" +
+		"    until Unity wraps it\"\n" +
+		"  escaped: \"no space \\\n" +
+		"    here\"\n" +
+		"  single: 'it''s long\n" +
+		"\n" +
+		"    second paragraph'\n" +
+		"  block: |\n" +
+		"    first\n" +
+		"    second\n" +
+		"  tags:\n" +
+		"  - a wrapped list\n" +
+		"    item\n" +
+		"  items:\n" +
+		"  - id: sword\n" +
+		"    description: wrapped first key\n" +
+		"      continues\n" +
+		"    price: 120\n" +
+		"  - id: wrapped item key\n" +
+		"      continues\n" +
+		"    price: 15\n" +
+		"  after: 7\n")
+
+	blocks, err := Parse(input)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	fields := blocks[0].Fields
+
+	want := map[string]any{
+		"tagline": "A sturdy blade forged in the northern mountains. It has seen many battles and still holds a keen edge.",
+		"lore":    "Line one\nLine two keeps going until Unity wraps it",
+		"escaped": "no space here",
+		"single":  "it's long\nsecond paragraph",
+		"block":   "first\nsecond\n",
+		"after":   int64(7),
+	}
+	for key, value := range want {
+		if fields[key] != value {
+			t.Fatalf("%s mismatch: got %#v want %#v", key, fields[key], value)
+		}
+	}
+
+	tags, ok := fields["tags"].([]any)
+	if !ok || len(tags) != 1 || tags[0] != "a wrapped list item" {
+		t.Fatalf("tags mismatch: got %#v", fields["tags"])
+	}
+	items, ok := fields["items"].([]any)
+	if !ok || len(items) != 2 {
+		t.Fatalf("items mismatch: got %#v", fields["items"])
+	}
+	first := items[0].(map[string]any)
+	if first["description"] != "wrapped first key continues" || first["price"] != int64(120) {
+		t.Fatalf("items[0] mismatch: got %#v", first)
+	}
+	second := items[1].(map[string]any)
+	if second["id"] != "wrapped item key continues" || second["price"] != int64(15) {
+		t.Fatalf("items[1] mismatch: got %#v", second)
+	}
+}
+
+func TestParseDecodesYAMLDoubleQuotedEscapes(t *testing.T) {
+	input := []byte("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &1\nMonoBehaviour:\n" +
+		"  korean: \"\\uC548\\uB155\"\n" +
+		"  slash: \"a\\/b\\tc\"\n" +
+		"  unknown: \"keep \\q as is\"\n")
+
+	blocks, err := Parse(input)
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	fields := blocks[0].Fields
+	if fields["korean"] != "안녕" {
+		t.Fatalf("korean mismatch: got %#v", fields["korean"])
+	}
+	if fields["slash"] != "a/b\tc" {
+		t.Fatalf("slash mismatch: got %#v", fields["slash"])
+	}
+	if fields["unknown"] != `keep \q as is` {
+		t.Fatalf("unknown mismatch: got %#v", fields["unknown"])
+	}
+}

@@ -4017,9 +4017,12 @@ func TestApplyReparentNoProjectStatesSkip(t *testing.T) {
 
 func TestApplyReparentReportsIndeterminateWithoutBlocking(t *testing.T) {
 	const ga = "a1b2c3d4e5f60718293a4b5c6d7e8f90" // the scene (target) guid
-	// A multiline-flow PPtr to the TARGET guid: present in bytes but not recovered
-	// as a structured PPtr -> conservative indeterminate (never a silent miss).
-	bad := "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &9000\nMonoBehaviour:\n  m_GameObject: {fileID: 0}\n  m_Ref: {fileID: 4001,\n    guid: " + ga + ", type: 2}\n"
+	// A file that mentions the TARGET guid but cannot be structured (malformed
+	// block header): its refs cannot be accounted for -> conservative
+	// indeterminate (never a silent miss). (A multiline-flow PPtr used to serve
+	// here, but the parser now folds wrapped flow maps and recovers it as a
+	// precise inbound hit instead.)
+	bad := "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 9000\nMonoBehaviour:\n  m_GameObject: {fileID: 0}\n  m_Ref: {fileID: 4001, guid: " + ga + ", type: 2}\n"
 	root, scene := setupReparentProject(t, map[string]string{"weird.unity": bad})
 	patchPath := writeReparentPatch(t, scene, 4001, 4002, 4000)
 

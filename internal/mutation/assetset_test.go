@@ -590,3 +590,75 @@ func TestPlanAssetSetRewriteAllowsEmptyStringScalarFields(t *testing.T) {
 		})
 	}
 }
+
+// Unity wraps long string scalars onto deeper-indented continuation lines.
+// Rewriting only the key line used to leave those lines behind, silently
+// splicing them onto the new value (plain) or leaving a stray closing quote
+// (double-quoted) while verification still reported success.
+func TestPlanAssetSetRewriteReplacesWholeMultilineScalar(t *testing.T) {
+	cases := []struct {
+		name   string
+		ending string
+		field  string
+		value  string
+		want   string
+	}{
+		{"plain", "\n", "tagline", "Short", "  tagline: Short\n"},
+		{"double-quoted", "\n", "lore", "New lore", "  lore: New lore\n"},
+		{"plain-crlf", "\r\n", "tagline", "Short", "  tagline: Short\r\n"},
+		{"newline-value", "\n", "tagline", "a\nb", "  tagline: \"a\\nb\"\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := tc.ending
+			input := []byte("%YAML 1.1" + e +
+				"--- !u!114 &11400000" + e +
+				"MonoBehaviour:" + e +
+				"  m_Name: Items" + e +
+				"  tagline: A sturdy blade forged in the northern mountains. It has seen many" + e +
+				"    battles and still holds a keen edge." + e +
+				"  lore: \"Line one\\nLine two keeps going" + e +
+				"    until Unity wraps it\"" + e +
+				"  after: 7" + e)
+
+			blocks, err := parser.Parse(input)
+			if err != nil {
+				t.Fatalf("Parse() error = %v", err)
+			}
+			result, err := PlanAssetSet(input, blocks, AssetSetRequest{
+				Path:    "items.asset",
+				Field:   tc.field,
+				Value:   tc.value,
+				Rewrite: true,
+			})
+			if err != nil {
+				t.Fatalf("PlanAssetSet() error = %v", err)
+			}
+
+			updated := string(result.UpdatedData)
+			if !strings.Contains(updated, tc.want) {
+				t.Fatalf("rewritten line missing %q in:\n%s", tc.want, updated)
+			}
+			if strings.Contains(updated, "keen edge") == (tc.field == "tagline") {
+				t.Fatalf("tagline continuation handling wrong:\n%s", updated)
+			}
+			if strings.Contains(updated, "until Unity wraps it") == (tc.field == "lore") {
+				t.Fatalf("lore continuation handling wrong:\n%s", updated)
+			}
+			if !strings.HasSuffix(updated, "  after: 7"+e) {
+				t.Fatalf("sibling after the scalar was disturbed:\n%s", updated)
+			}
+
+			reparsed, err := parser.Parse(result.UpdatedData)
+			if err != nil {
+				t.Fatalf("re-Parse() error = %v", err)
+			}
+			if got := reparsed[0].Fields[tc.field]; got != tc.value {
+				t.Fatalf("re-read value mismatch: got %#v want %#v", got, tc.value)
+			}
+			if got := reparsed[0].Fields["after"]; got != int64(7) {
+				t.Fatalf("sibling value mismatch: got %#v", got)
+			}
+		})
+	}
+}

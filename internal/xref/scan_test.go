@@ -173,6 +173,13 @@ func TestScanInboundClassifiesIndeterminate(t *testing.T) {
 	if len(res.Inbound) != 1 || res.Inbound[0].Path != "Assets/D.unity" || res.Inbound[0].FileIDs[0] != 4001 {
 		t.Fatalf("multiline-flow ref not detected as inbound: %+v", res.Inbound)
 	}
+	// ...and, since the parser folds the wrapped flow map, its guid mention is
+	// fully accounted for: it must not ALSO be flagged indeterminate.
+	for _, p := range res.Indeterminate {
+		if p == "Assets/D.unity" {
+			t.Fatalf("fully-parsed multiline-flow ref falsely flagged indeterminate: %v", res.Indeterminate)
+		}
+	}
 	// E.unity (parse failure) stays conservatively indeterminate (never silent).
 	hasE := false
 	for _, p := range res.Indeterminate {

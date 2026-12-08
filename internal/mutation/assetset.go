@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/Kubonsang/unity-ctx/internal/document"
 	"github.com/Kubonsang/unity-ctx/internal/parser"
@@ -318,10 +319,22 @@ func renderStringScalar(raw string) string {
 	if raw == "" {
 		return `""`
 	}
-	if strings.TrimSpace(raw) != raw || strings.ContainsAny(raw, ":#{}[],&*!|>'\"%@`\\") || looksLikeNonStringScalar(raw) {
+	if strings.TrimSpace(raw) != raw || strings.ContainsAny(raw, ":#{}[],&*!|>'\"%@`\\") || containsControl(raw) || looksLikeNonStringScalar(raw) {
 		return strconv.Quote(raw)
 	}
 	return raw
+}
+
+// containsControl reports a line break, tab, or other control character. Such
+// a string can only be written as a double-quoted scalar with escapes; written
+// plain, a raw newline would end the scalar and corrupt the block structure.
+func containsControl(raw string) bool {
+	for _, r := range raw {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
 }
 
 func looksLikeNonStringScalar(raw string) bool {
