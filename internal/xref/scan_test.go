@@ -214,9 +214,6 @@ func TestScanInboundNoMatch(t *testing.T) {
 // (return werr): a single unreadable directory must NOT drop all detection — the
 // rest of the scan continues and the unreadable path is flagged indeterminate.
 func TestScanInboundDoesNotAbortOnUnreadableDir(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("runs as root; permission bits do not block root")
-	}
 	root := t.TempDir()
 	writeAsset(t, root, "A.unity", guidA, targetScene())
 	writeAsset(t, root, "B.unity", guidB, refFile(4001, guidA, guidB)) // genuine inbound ref
@@ -231,6 +228,10 @@ func TestScanInboundDoesNotAbortOnUnreadableDir(t *testing.T) {
 		t.Fatalf("chmod: %v", err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) }) // restore so TempDir cleanup can remove it
+	if _, err := os.ReadDir(locked); err == nil {
+		// Root, and Windows (where chmod only toggles read-only), still read it.
+		t.Skip("permission bits do not make a directory unreadable here")
+	}
 
 	res, err := ScanInbound(Request{
 		ProjectPath: root,

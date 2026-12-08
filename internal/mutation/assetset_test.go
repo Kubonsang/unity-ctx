@@ -447,6 +447,33 @@ func TestWriteWithBackupSyncFailureReportsCommittedWrite(t *testing.T) {
 	}
 }
 
+func TestWriteWithBackupBackupSyncFailureLeavesTargetUntouched(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "enemy_config.asset")
+	original := []byte("%YAML 1.1\n--- !u!114 &11400000\nMonoBehaviour:\n  maxHealth: 200\n")
+	if err := os.WriteFile(path, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	originalSyncDirectory := syncDirectoryFn
+	syncDirectoryFn = func(string) error { return errors.New("directory sync blocked") }
+	t.Cleanup(func() { syncDirectoryFn = originalSyncDirectory })
+
+	backupPath, err := WriteWithBackup(path, []byte("%YAML 1.1\n--- !u!114 &11400000\nMonoBehaviour:\n  maxHealth: 300\n"))
+	want := "BACKUP_NOT_DURABLE backup=" + path + ".bak~ err=directory sync blocked"
+	if err == nil || err.Error() != want || backupPath != "" {
+		t.Fatalf("WriteWithBackup() = %q, %v; want \"\", %s", backupPath, err, want)
+	}
+	// The caller must not report the target as written: it was not.
+	var committedErr *CommittedWriteError
+	if errors.As(err, &committedErr) {
+		t.Fatalf("a backup that is not durable must not read as a committed write: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(original) {
+		t.Fatalf("target was modified:\n%s", got)
+	}
+}
+
 func TestPlanAssetSetRewriteAllowsMaterialFiles(t *testing.T) {
 	input := []byte("" +
 		"%YAML 1.1\n" +

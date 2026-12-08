@@ -663,7 +663,8 @@ func TestSceneCheckMissingFileReturnsError(t *testing.T) {
 		t.Fatalf("expected empty stderr, got %q", result.stderr)
 	}
 
-	want := "ERROR open " + scenePath + ": no such file or directory\n"
+	_, openErr := os.Open(scenePath) // the OS words "file not found" its own way
+	want := "ERROR " + openErr.Error() + "\n"
 	if result.stdout != want {
 		t.Fatalf("stdout mismatch: got %q want %q", result.stdout, want)
 	}
@@ -4063,10 +4064,20 @@ func fakeUnityCLIPathEnv(t *testing.T, output string) string {
 	t.Helper()
 
 	binDir := t.TempDir()
-	scriptPath := filepath.Join(binDir, "unity-cli")
-	script := "#!/bin/sh\ncat <<'EOF'\n" + output + "\nEOF\n"
-	if err := os.WriteFile(scriptPath, []byte(script), 0o755); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
+	if runtime.GOOS == "windows" {
+		// Windows finds unity-cli.cmd through PATHEXT; it prints the canned
+		// output from a file beside it, byte for byte.
+		if err := os.WriteFile(filepath.Join(binDir, "unity-cli.out"), []byte(output+"\n"), 0o644); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(binDir, "unity-cli.cmd"), []byte("@type \"%~dp0unity-cli.out\"\r\n"), 0o755); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
+	} else {
+		script := "#!/bin/sh\ncat <<'EOF'\n" + output + "\nEOF\n"
+		if err := os.WriteFile(filepath.Join(binDir, "unity-cli"), []byte(script), 0o755); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
 	}
 
 	return "PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH")

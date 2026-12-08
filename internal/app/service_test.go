@@ -2206,7 +2206,8 @@ func TestCheckSceneMissingFileReturnsError(t *testing.T) {
 		t.Fatalf("expected error exit code, got %d body=%q", code, got.Body)
 	}
 
-	want := "ERROR open " + path + ": no such file or directory"
+	_, openErr := os.Open(path) // the OS words "file not found" its own way
+	want := "ERROR " + openErr.Error()
 	if got.Body != want {
 		t.Fatalf("body mismatch: got %q want %q", got.Body, want)
 	}

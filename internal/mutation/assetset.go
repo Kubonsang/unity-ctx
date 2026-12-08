@@ -9,11 +9,17 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Kubonsang/unity-ctx/internal/durablefs"
 	"github.com/Kubonsang/unity-ctx/internal/parser"
 )
 
 var renameFile = os.Rename
-var syncDirectoryFn = syncDirectory
+
+// syncDirectoryFn persists a directory entry after an atomic rename. It is
+// durablefs.SyncDirectory: os.Open(dir).Sync() is refused with "Access is
+// denied" on Windows, which needs a directory handle opened for backup
+// semantics.
+var syncDirectoryFn = durablefs.SyncDirectory
 
 type CommittedWriteError struct {
 	Path string
@@ -86,6 +92,13 @@ func WriteWithBackup(path string, updated []byte) (string, error) {
 	backupPath := BackupPath(path)
 	mode := info.Mode().Perm()
 	if err := writeFileAtomically(backupPath, original, mode); err != nil {
+		// The backup was renamed into place but may not survive a crash. The
+		// target has not been touched, so this must not read as a committed
+		// write of path: report it as a plain failure.
+		var committedErr *CommittedWriteError
+		if errors.As(err, &committedErr) {
+			return "", fmt.Errorf("BACKUP_NOT_DURABLE backup=%s err=%v", backupPath, committedErr.Err)
+		}
 		return "", err
 	}
 	if err := writeFileAtomically(path, updated, mode); err != nil {
@@ -188,16 +201,6 @@ func writeFileAtomically(path string, data []byte, mode os.FileMode) (err error)
 	}
 
 	return nil
-}
-
-func syncDirectory(path string) error {
-	dir, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-
-	return dir.Sync()
 }
 
 func resolveAssetTarget(blocks []parser.Block, req AssetSetRequest) (parser.Block, error) {
