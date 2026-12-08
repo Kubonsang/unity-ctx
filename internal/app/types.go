@@ -13,6 +13,7 @@ type QueryArgs struct {
 	ID      int64
 	Name    string
 	Type    string
+	Project string // Unity project for naming scripts; "" finds it from the file
 }
 
 type InspectArgs struct {
@@ -21,6 +22,7 @@ type InspectArgs struct {
 	ID        int64
 	Name      string
 	Component string
+	Project   string // Unity project for naming scripts; "" finds it from the file
 }
 
 type GetArgs struct {
@@ -30,6 +32,7 @@ type GetArgs struct {
 	Name      string
 	Component string
 	Field     string
+	Project   string // Unity project for naming scripts; "" finds it from the file
 }
 
 type SetArgs struct {

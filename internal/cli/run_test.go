@@ -1723,6 +1723,109 @@ func TestPrefabInstancesAreVisibleToQueryInspectAndSummarize(t *testing.T) {
 	}
 }
 
+func TestReadsNameScriptsInsideAUnityProject(t *testing.T) {
+	// testdata/override/project holds Assets/ and ProjectSettings/, so the
+	// project is found from the file without --project.
+	scene := "testdata/override/project/Assets/Scenes/Level.unity"
+	prefab := "testdata/override/project/Assets/Prefabs/Player.prefab"
+	cameraData := "Packages/com.unity.render-pipelines.universal/Runtime/UniversalAdditionalCameraData.cs"
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"scene", "query", scene, "--type", "UniversalAdditionalCameraData"},
+			"FOUND type=UniversalAdditionalCameraData matches=1 fileIDs=330585547 scripts=" + cameraData + "\n"},
+		// The light data script is not in the fixture's package cache.
+		{[]string{"scene", "query", scene, "--type", "MonoBehaviour"},
+			"FOUND type=MonoBehaviour matches=2 fileIDs=330585547,410087042 scripts=" + cameraData + ",UNKNOWN\n"},
+		{[]string{"scene", "query", scene, "--type", "MonoBehaviour", "--view", "tiny"},
+			"FOUND type=MonoBehaviour matches=2\n"},
+		{[]string{"scene", "query", scene, "--id", "330585547"},
+			"FOUND fileID=330585547 type=MonoBehaviour script=" + cameraData + "\n"},
+		{[]string{"scene", "inspect", scene, "--id", "410087042", "--view", "tiny"},
+			"OK component=MonoBehaviour fileID=410087042 script=UNKNOWN script_guid=474bcb49853aa07438625e644c072ee6\n"},
+		{[]string{"prefab", "inspect", prefab, "--component", "PlayerController"},
+			"OK component=MonoBehaviour fileID=3456789012345678901 script=Assets/Scripts/PlayerController.cs fields=displayName,isBoss,items,m_CorrespondingSourceObject,m_EditorClassIdentifier,m_EditorHideFlags,m_Enabled,m_GameObject,m_Name,m_ObjectHideFlags,m_PrefabAsset,m_PrefabInstance,m_Script,maxHealth,moveSpeed,weapon\n"},
+		{[]string{"prefab", "inspect", prefab, "--name", "Player", "--component", "PlayerController.cs", "--view", "tiny"},
+			"OK component=MonoBehaviour fileID=3456789012345678901 script=Assets/Scripts/PlayerController.cs\n"},
+		{[]string{"prefab", "get", prefab, "--component", "Assets/Scripts/PlayerController.cs", "--field", "moveSpeed"},
+			"OK field=moveSpeed value=5\n"},
+		// Blocks that are not scripts read exactly as before.
+		{[]string{"prefab", "inspect", prefab, "--id", "1234567890123456789", "--view", "tiny"},
+			"OK component=GameObject fileID=1234567890123456789\n"},
+	} {
+		got := runCLI(t, tc.args...)
+		if got.exitCode != 0 || got.stdout != tc.want {
+			t.Errorf("%v:\n got: exit=%d %q %q\nwant: %q", tc.args, got.exitCode, got.stdout, got.stderr, tc.want)
+		}
+	}
+
+	// Outside a project the name cannot be resolved; the error says why, and
+	// --project names the project explicitly.
+	loose := filepath.Join(t.TempDir(), "Player.prefab")
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), prefab))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(loose, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outside := runCLI(t, "prefab", "query", loose, "--type", "PlayerController")
+	if outside.exitCode != 1 || outside.stdout != `ERROR NOT_FOUND type=PlayerController hint="scripts match by name only inside a Unity project; pass --project DIR"`+"\n" {
+		t.Errorf("outside project: exit=%d %q", outside.exitCode, outside.stdout)
+	}
+	unknown := runCLI(t, "prefab", "get", loose, "--component", "PlayerController", "--field", "moveSpeed")
+	if unknown.exitCode != 1 || unknown.stdout != `ERROR UNKNOWN_COMPONENT component=PlayerController hint="scripts match by name only inside a Unity project; pass --project DIR"`+"\n" {
+		t.Errorf("outside project get: exit=%d %q", unknown.exitCode, unknown.stdout)
+	}
+	explicit := runCLI(t, "prefab", "get", loose, "--component", "PlayerController", "--field", "maxHealth", "--project", "testdata/override/project")
+	if explicit.exitCode != 0 || explicit.stdout != "OK field=maxHealth value=100\n" {
+		t.Errorf("explicit --project: exit=%d %q %q", explicit.exitCode, explicit.stdout, explicit.stderr)
+	}
+	bad := runCLI(t, "prefab", "query", loose, "--type", "PlayerController", "--project", "testdata/no-such-project")
+	if bad.exitCode != 1 || bad.stdout != "ERROR PROJECT_NOT_FOUND project=testdata/no-such-project\n" {
+		t.Errorf("missing project: exit=%d %q", bad.exitCode, bad.stdout)
+	}
+	refused := runCLI(t, "scene", "summarize", scene, "--project", "testdata/override/project")
+	if refused.exitCode != 2 || refused.stderr != "ERROR summarize does not accept --mode, --project, --scenes, or --prefabs\n" {
+		t.Errorf("summarize --project: exit=%d %q", refused.exitCode, refused.stderr)
+	}
+}
+
+func TestAssetReadsMatchScriptableObjectsByScriptName(t *testing.T) {
+	project := t.TempDir()
+	asset := filepath.Join(project, "Assets", "Data", "enemy_config.asset")
+	meta := filepath.Join(project, "Assets", "Scripts", "EnemyConfig.cs.meta")
+	for _, dir := range []string{filepath.Dir(asset), filepath.Dir(meta), filepath.Join(project, "ProjectSettings")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), "testdata", "assets", "enemy_config.asset"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(asset, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(meta, []byte("fileFormatVersion: 2\nguid: f0e1d2c3b4a5968778695a4b3c2d1e0f\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	get := runCLI(t, "asset", "get", asset, "--component", "EnemyConfig", "--field", "maxHealth")
+	if get.exitCode != 0 || get.stdout != "OK field=maxHealth value=200\n" {
+		t.Errorf("get: exit=%d %q", get.exitCode, get.stdout)
+	}
+	inspect := runCLI(t, "asset", "inspect", asset, "--id", "11400000", "--component", "EnemyConfig", "--view", "tiny")
+	if inspect.exitCode != 0 || inspect.stdout != "OK component=MonoBehaviour fileID=11400000 script=Assets/Scripts/EnemyConfig.cs\n" {
+		t.Errorf("inspect: exit=%d %q", inspect.exitCode, inspect.stdout)
+	}
+	wrong := runCLI(t, "asset", "inspect", asset, "--id", "11400000", "--component", "PlayerController")
+	if wrong.exitCode != 1 || wrong.stdout != "ERROR UNKNOWN_COMPONENT component=PlayerController\n" {
+		t.Errorf("wrong script: exit=%d %q", wrong.exitCode, wrong.stdout)
+	}
+}
+
 func TestSetAsFlagGating(t *testing.T) {
 	notSet := runCLI(t, "asset", "get", "testdata/assets/item_database.asset", "--field", "moveSpeed", "--as", "float")
 	if notSet.exitCode != 2 || notSet.stderr != "ERROR get does not accept --as\n" {

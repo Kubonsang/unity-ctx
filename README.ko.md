@@ -127,12 +127,18 @@ unity-ctx asset summarize Assets/Configs/EnemyConfig.asset
 unity-ctx scene query Stage01.unity --name Table_01
 unity-ctx scene query Stage01.unity --id 1000
 unity-ctx scene query Stage01.unity --type NavMeshAgent
+unity-ctx scene query Stage01.unity --type PlayerController
 ```
 
 출력:
 ```
-FOUND id=1000 name=Table_01 type=GameObject
+FOUND fileID=1000 type=GameObject name="Table_01"
+FOUND type=PlayerController matches=1 fileIDs=4000 scripts=Assets/Scripts/PlayerController.cs
 ```
+
+유니티 프로젝트 안(파일 위치에서 자동 탐색, 또는 `--project DIR`)에서는 `--type`과
+`inspect`/`get --component`가 직접 만든 스크립트를 이름으로 찾고, 읽기 결과에 각
+`MonoBehaviour`의 스크립트 경로가 붙습니다.
 
 ---
 

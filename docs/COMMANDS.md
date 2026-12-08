@@ -164,6 +164,49 @@ a mapping key; a canonical non-negative integer segment indexes a list
 inside an inline mapping (`spawnOffset.y`, `m_Color.r`, `m_LocalScale.x`). A key
 that is itself numeric wins over a list index.
 
+### Script names (query, inspect, get)
+
+Every C# component (and every ScriptableObject asset) is serialized as a
+`MonoBehaviour` whose `m_Script` holds only a GUID. Inside a Unity project,
+`query`, `inspect` and `get` resolve that GUID to the script's `.cs` file
+through its `.meta`, searching `Assets/`, `Packages/` and
+`Library/PackageCache/` (a cached package is shown as Unity names it,
+`Packages/<name>/...`). The project is the nearest ancestor of the file that
+holds both `Assets/` and `ProjectSettings/`; `--project DIR` names it
+explicitly (`ERROR PROJECT_NOT_FOUND project=DIR` if it is not a directory).
+Outside a project, output is exactly as without this feature.
+
+```bash
+unity-ctx scene query Stage01.unity --type PlayerController
+unity-ctx prefab get Player.prefab --component PlayerController --field moveSpeed
+unity-ctx scene inspect Stage01.unity --id 12003 --component Assets/AI/Mover.cs
+```
+
+`--type` and `--component` match a Unity type or a script, by class name
+(`PlayerController`), file name (`PlayerController.cs`) or asset path
+(`Assets/Scripts/PlayerController.cs`); use the path when two scripts share a
+name (`AMBIGUOUS_TYPE`/`AMBIGUOUS_COMPONENT`). A single-block read names the
+script after `fileID` (also in `--view tiny`); a `--type` list names the
+distinct scripts among its matches, sorted (not in `--view tiny`):
+
+```text
+FOUND type=PlayerController matches=1 fileIDs=3456789012345678901 scripts=Assets/Scripts/PlayerController.cs
+OK component=MonoBehaviour fileID=3456789012345678901 script=Assets/Scripts/PlayerController.cs fields=...
+OK component=MonoBehaviour fileID=410087042 script=UNKNOWN script_guid=474bcb49853aa07438625e644c072ee6
+```
+
+`script=UNKNOWN` means no `.cs.meta` in the project declares the GUID: the
+script was deleted, is compiled into a DLL, or belongs to a package Unity has
+not unpacked into `Library/` yet (open the project in Unity once). `MISSING`
+means `m_Script` is `{fileID: 0}`. A stripped prefab component carries no
+`m_Script` and gets no annotation; query the source prefab instead.
+
+Outside a project, a name that matches nothing in a file with scripts says so:
+
+```text
+ERROR NOT_FOUND type=PlayerController hint="scripts match by name only inside a Unity project; pass --project DIR"
+```
+
 ## v0.3 Mutation Slice
 
 ### asset set

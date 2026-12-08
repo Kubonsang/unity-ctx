@@ -181,39 +181,58 @@ func (s *Service) Query(namespace, path string, view core.View, jsonOut bool, ar
 		result.Body = fmt.Sprintf("ERROR %v", err)
 		return result, 1
 	}
+	scripts, err := newScriptNames(path, args.Project)
+	if err != nil {
+		result.Status = "ERROR"
+		result.Body, _ = formatServiceError(err)
+		return result, 1
+	}
 
+	var block parser.Block
 	switch {
 	case args.HasName:
-		block, err := loaded.doc.FindUniqueByName(args.Name)
+		block, err = loaded.doc.FindUniqueByName(args.Name)
 		if err != nil {
 			result.Status = "ERROR"
 			result.Body = formatLookupError(err)
 			return result, 1
 		}
-		result.Status = "FOUND"
-		result.Body = formatFoundBlock(block, view)
-		return result, 0
 	case args.HasID:
-		block, ok := loaded.doc.FindByFileID(args.ID)
+		var ok bool
+		block, ok = loaded.doc.FindByFileID(args.ID)
 		if !ok {
 			result.Status = "ERROR"
 			result.Body = fmt.Sprintf("ERROR NOT_FOUND id=%d", args.ID)
 			return result, 1
 		}
-		result.Status = "FOUND"
-		result.Body = formatFoundBlock(block, view)
-		return result, 0
 	default:
-		matches := findByType(loaded.blocks, args.Type)
+		if err := scripts.resolve(scriptBlocks(loaded.blocks)...); err != nil {
+			result.Status = "ERROR"
+			result.Body = fmt.Sprintf("ERROR %v", err)
+			return result, 1
+		}
+		matches := findByType(loaded.blocks, args.Type, scripts)
 		if len(matches) == 0 {
 			result.Status = "ERROR"
-			result.Body = fmt.Sprintf("ERROR NOT_FOUND type=%s", args.Type)
+			result.Body = fmt.Sprintf("ERROR NOT_FOUND type=%s%s", args.Type, scripts.notFoundHint(loaded.blocks, args.Type))
 			return result, 1
 		}
 		result.Status = "FOUND"
 		result.Body = formatTypeMatches(args.Type, matches, view)
+		if view != core.ViewTiny {
+			result.Body += scripts.listAnnotation(matches)
+		}
 		return result, 0
 	}
+
+	if err := scripts.resolve(block); err != nil {
+		result.Status = "ERROR"
+		result.Body = fmt.Sprintf("ERROR %v", err)
+		return result, 1
+	}
+	result.Status = "FOUND"
+	result.Body = formatFoundBlock(block, view, scripts.annotation(block))
+	return result, 0
 }
 
 func (s *Service) Inspect(namespace, path string, view core.View, jsonOut bool, args InspectArgs) (core.Result, int) {
@@ -226,7 +245,10 @@ func (s *Service) Inspect(namespace, path string, view core.View, jsonOut bool, 
 		View:      view,
 	}
 
-	block, err := s.resolveInspectBlock(namespace, path, args)
+	block, scripts, err := s.resolveInspectBlock(namespace, path, args)
+	if err == nil {
+		err = scripts.resolve(block)
+	}
 	if err != nil {
 		result.Status = "ERROR"
 		result.Body, _ = formatServiceError(err)
@@ -234,7 +256,7 @@ func (s *Service) Inspect(namespace, path string, view core.View, jsonOut bool, 
 	}
 
 	result.Status = "OK"
-	result.Body = formatInspectBlock(block, view)
+	result.Body = formatInspectBlock(block, view, scripts.annotation(block))
 	return result, 0
 }
 
@@ -254,12 +276,13 @@ func (s *Service) Get(namespace, path string, view core.View, jsonOut bool, args
 		return result, 1
 	}
 
-	block, err := s.resolveInspectBlock(namespace, path, InspectArgs{
+	block, _, err := s.resolveInspectBlock(namespace, path, InspectArgs{
 		HasID:     args.HasID,
 		HasName:   args.HasName,
 		ID:        args.ID,
 		Name:      args.Name,
 		Component: args.Component,
+		Project:   args.Project,
 	})
 	if err != nil {
 		result.Status = "ERROR"
@@ -3055,21 +3078,33 @@ func countQueryArgs(args QueryArgs) int {
 	return count
 }
 
-func (s *Service) resolveInspectBlock(namespace, path string, args InspectArgs) (parser.Block, error) {
+// resolveInspectBlock finds the block an inspect or get addresses, and the
+// script lookup that matched it, for annotating the result. --component
+// matches a Unity type or, inside a project, a script name.
+func (s *Service) resolveInspectBlock(namespace, path string, args InspectArgs) (parser.Block, *scriptNames, error) {
 	loaded, err := s.load(path)
 	if err != nil {
-		return parser.Block{}, err
+		return parser.Block{}, nil, err
 	}
 	hasID := args.HasID || args.ID != 0
 	hasName := args.HasName || strings.TrimSpace(args.Name) != ""
 	if args.HasID && args.ID == 0 {
-		return parser.Block{}, serviceError{body: "ERROR inspect/get requires non-zero --id"}
+		return parser.Block{}, nil, serviceError{body: "ERROR inspect/get requires non-zero --id"}
 	}
 	if args.HasName && strings.TrimSpace(args.Name) == "" {
-		return parser.Block{}, serviceError{body: "ERROR inspect/get requires non-empty --name"}
+		return parser.Block{}, nil, serviceError{body: "ERROR inspect/get requires non-empty --name"}
 	}
 	if hasID && hasName {
-		return parser.Block{}, serviceError{body: "ERROR inspect/get requires at most one of --id or --name"}
+		return parser.Block{}, nil, serviceError{body: "ERROR inspect/get requires at most one of --id or --name"}
+	}
+	scripts, err := newScriptNames(path, args.Project)
+	if err != nil {
+		return parser.Block{}, nil, err
+	}
+	if args.Component != "" {
+		if err := scripts.resolve(scriptBlocks(loaded.blocks)...); err != nil {
+			return parser.Block{}, nil, err
+		}
 	}
 
 	if namespace == "asset" {
@@ -3077,100 +3112,100 @@ func (s *Service) resolveInspectBlock(namespace, path string, args InspectArgs) 
 			if hasID || hasName {
 				targetID, err := s.resolveObjectID(loaded.doc, hasID, args.ID, hasName, args.Name)
 				if err != nil {
-					return parser.Block{}, err
+					return parser.Block{}, nil, err
 				}
 				block, ok := loaded.doc.FindByFileID(targetID)
 				if !ok {
-					return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", targetID)}
+					return parser.Block{}, nil, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", targetID)}
 				}
-				if block.TypeName != args.Component {
-					return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR UNKNOWN_COMPONENT component=%s", args.Component)}
+				if !scripts.matches(block, args.Component) {
+					return parser.Block{}, nil, serviceError{body: fmt.Sprintf("ERROR UNKNOWN_COMPONENT component=%s%s", args.Component, scripts.notFoundHint(loaded.blocks, args.Component))}
 				}
-				return block, nil
+				return block, scripts, nil
 			}
 
-			block, err := loaded.doc.FindUniqueByType(args.Component)
-			if err != nil {
-				var lookupErr *document.LookupError
-				if errors.As(err, &lookupErr) && lookupErr.Code == document.CodeAmbiguousType {
-					return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR %s component=%s matches=%d", lookupErr.Code, args.Component, lookupErr.Count)}
-				}
-				return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR UNKNOWN_COMPONENT component=%s", args.Component)}
-			}
-			return block, nil
+			block, err := findUniqueComponent(loaded.blocks, args.Component, scripts)
+			return block, scripts, err
 		}
 		if hasID || hasName {
 			targetID, err := s.resolveObjectID(loaded.doc, hasID, args.ID, hasName, args.Name)
 			if err != nil {
-				return parser.Block{}, err
+				return parser.Block{}, nil, err
 			}
 			block, ok := loaded.doc.FindByFileID(targetID)
 			if !ok {
-				return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", targetID)}
+				return parser.Block{}, nil, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", targetID)}
 			}
-			return block, nil
+			return block, scripts, nil
 		}
 		if len(loaded.blocks) == 0 {
-			return parser.Block{}, serviceError{body: "ERROR NOT_FOUND asset_block"}
+			return parser.Block{}, nil, serviceError{body: "ERROR NOT_FOUND asset_block"}
 		}
 		block, ok := loaded.doc.FindByFileID(loaded.blocks[0].FileID)
 		if !ok {
-			return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", loaded.blocks[0].FileID)}
+			return parser.Block{}, nil, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", loaded.blocks[0].FileID)}
 		}
-		return block, nil
+		return block, scripts, nil
 	}
 
 	if args.Component != "" {
 		if hasID || hasName {
 			targetID, err := s.resolveObjectID(loaded.doc, hasID, args.ID, hasName, args.Name)
 			if err != nil {
-				return parser.Block{}, err
+				return parser.Block{}, nil, err
 			}
-			block, count := findComponentsForObject(loaded.blocks, targetID, args.Component)
+			block, count := findComponentsForObject(loaded.blocks, targetID, args.Component, scripts)
 			if count == 0 {
-				return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR UNKNOWN_COMPONENT component=%s", args.Component)}
+				return parser.Block{}, nil, serviceError{body: fmt.Sprintf("ERROR UNKNOWN_COMPONENT component=%s%s", args.Component, scripts.notFoundHint(loaded.blocks, args.Component))}
 			}
 			if count > 1 {
-				return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR AMBIGUOUS_COMPONENT component=%s matches=%d", args.Component, count)}
+				return parser.Block{}, nil, serviceError{body: fmt.Sprintf("ERROR AMBIGUOUS_COMPONENT component=%s matches=%d", args.Component, count)}
 			}
-			return block, nil
+			return block, scripts, nil
 		}
 
-		block, err := loaded.doc.FindUniqueByType(args.Component)
-		if err != nil {
-			var lookupErr *document.LookupError
-			if errors.As(err, &lookupErr) && lookupErr.Code == document.CodeAmbiguousType {
-				return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR %s component=%s matches=%d", lookupErr.Code, args.Component, lookupErr.Count)}
-			}
-			return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR UNKNOWN_COMPONENT component=%s", args.Component)}
-		}
-		return block, nil
+		block, err := findUniqueComponent(loaded.blocks, args.Component, scripts)
+		return block, scripts, err
 	}
 
 	if hasID || hasName {
 		targetID, err := s.resolveObjectID(loaded.doc, hasID, args.ID, hasName, args.Name)
 		if err != nil {
-			return parser.Block{}, err
+			return parser.Block{}, nil, err
 		}
 		block, ok := loaded.doc.FindByFileID(targetID)
 		if !ok {
-			return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", targetID)}
+			return parser.Block{}, nil, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", targetID)}
 		}
-		return block, nil
+		return block, scripts, nil
 	}
 
 	if namespace == "prefab" || namespace == "scene" {
 		if len(loaded.blocks) == 0 {
-			return parser.Block{}, serviceError{body: "ERROR NOT_FOUND block"}
+			return parser.Block{}, nil, serviceError{body: "ERROR NOT_FOUND block"}
 		}
 		block, ok := loaded.doc.FindByFileID(loaded.blocks[0].FileID)
 		if !ok {
-			return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", loaded.blocks[0].FileID)}
+			return parser.Block{}, nil, serviceError{body: fmt.Sprintf("ERROR NOT_FOUND id=%d", loaded.blocks[0].FileID)}
 		}
-		return block, nil
+		return block, scripts, nil
 	}
 
-	return parser.Block{}, serviceError{body: "ERROR unsupported namespace"}
+	return parser.Block{}, nil, serviceError{body: "ERROR unsupported namespace"}
+}
+
+// findUniqueComponent finds the one block that answers to component, as
+// findByType matches it.
+func findUniqueComponent(blocks []parser.Block, component string, scripts *scriptNames) (parser.Block, error) {
+	matches := findByType(blocks, component, scripts)
+	switch len(matches) {
+	case 0:
+		return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR UNKNOWN_COMPONENT component=%s%s", component, scripts.notFoundHint(blocks, component))}
+	case 1:
+		return matches[0], nil
+	default:
+		return parser.Block{}, serviceError{body: fmt.Sprintf("ERROR %s component=%s matches=%d", document.CodeAmbiguousType, component, len(matches))}
+	}
 }
 
 func (s *Service) resolveObjectID(doc *document.Doc, hasID bool, id int64, hasName bool, name string) (int64, error) {

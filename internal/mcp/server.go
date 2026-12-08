@@ -195,10 +195,10 @@ func buildTools() []tool {
 		},
 		{
 			Name:        "unity_query",
-			Description: "Resolve objects in a file by name, fileID, or component type. Returns FOUND id=...",
-			InputSchema: schema(`{"type":"object","properties":{"namespace":{"type":"string","enum":["scene","prefab","asset"]},"file":{"type":"string"},"name":{"type":"string"},"id":{"type":"integer"},"type":{"type":"string"}},"required":["namespace","file"]}`),
+			Description: "Resolve objects in a file by name, fileID, or component type. Inside a Unity project, type also matches a MonoBehaviour by script name (PlayerController) and results name each script (script=Assets/.../PlayerController.cs). Returns FOUND id=...",
+			InputSchema: schema(`{"type":"object","properties":{"namespace":{"type":"string","enum":["scene","prefab","asset"]},"file":{"type":"string"},"name":{"type":"string"},"id":{"type":"integer"},"type":{"type":"string"},"project":{"type":"string","description":"Unity project root; found from the file when omitted"}},"required":["namespace","file"]}`),
 			handler: func(svc *app.Service, a map[string]any) (string, bool) {
-				args := app.QueryArgs{}
+				args := app.QueryArgs{Project: strArg(a, "project")}
 				if name := strArg(a, "name"); name != "" {
 					args.HasName, args.Name = true, name
 				}
@@ -214,10 +214,10 @@ func buildTools() []tool {
 		},
 		{
 			Name:        "unity_get",
-			Description: "Read a single field value from an object by fileID. field is a dotted path: nested keys, list indices (items.1.price), inline members (m_LocalPosition.x).",
-			InputSchema: schema(`{"type":"object","properties":{"namespace":{"type":"string","enum":["scene","prefab","asset"]},"file":{"type":"string"},"id":{"type":"integer"},"component":{"type":"string"},"field":{"type":"string"}},"required":["namespace","file","field"]}`),
+			Description: "Read a single field value from an object by fileID. field is a dotted path: nested keys, list indices (items.1.price), inline members (m_LocalPosition.x). component is a Unity type or, inside a Unity project, a script name.",
+			InputSchema: schema(`{"type":"object","properties":{"namespace":{"type":"string","enum":["scene","prefab","asset"]},"file":{"type":"string"},"id":{"type":"integer"},"component":{"type":"string"},"field":{"type":"string"},"project":{"type":"string","description":"Unity project root; found from the file when omitted"}},"required":["namespace","file","field"]}`),
 			handler: func(svc *app.Service, a map[string]any) (string, bool) {
-				args := app.GetArgs{Component: strArg(a, "component"), Field: strArg(a, "field")}
+				args := app.GetArgs{Component: strArg(a, "component"), Field: strArg(a, "field"), Project: strArg(a, "project")}
 				if id, ok := int64Arg(a, "id"); ok {
 					args.HasID, args.ID = true, id
 				}

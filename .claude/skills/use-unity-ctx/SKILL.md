@@ -44,7 +44,15 @@ unity-ctx scene query Stage01.unity --name Enemy
 # 3. fileID로 특정해서 inspect / get
 unity-ctx scene inspect Stage01.unity --id 1234567890 --component Rigidbody
 unity-ctx scene get Stage01.unity --id 1234567890 --component Rigidbody --field mass
+
+# 직접 만든 스크립트는 YAML에서 모두 MonoBehaviour — 유니티 프로젝트 안이면 스크립트 이름으로 찾는다
+unity-ctx scene query Stage01.unity --type PlayerController
+# FOUND type=PlayerController matches=1 fileIDs=... scripts=Assets/Scripts/PlayerController.cs
+unity-ctx scene get Stage01.unity --id 1234567890 --component PlayerController --field moveSpeed
 ```
+
+- 프로젝트 루트(`Assets/`+`ProjectSettings/`)는 파일 위치에서 자동으로 찾는다. 프로젝트 밖 파일이면 `--project DIR`.
+- `script=UNKNOWN`이면 그 GUID의 `.cs.meta`가 프로젝트에 없다(삭제됨/DLL/패키지 미설치). 어떤 스크립트인지 추측하지 말 것.
 
 ### 에셋 값 읽기 / 수정
 
@@ -83,7 +91,7 @@ unity-ctx scene set Stage01.unity --id 410087040 --field m_Color.g --value 0.8 -
 unity-ctx scene query Level.unity --name Player          # FOUND fileID=832575519 type=PrefabInstance ... source_guid=...
 unity-ctx scene inspect Level.unity --id 832575519       # OVERRIDE target=... property=... value=... 목록
 unity-ctx scene deps Level.unity --project .             # source_guid → 원본 프리팹 경로
-unity-ctx prefab query Assets/Prefabs/Player.prefab --type MonoBehaviour   # target fileID 확보
+unity-ctx prefab query Assets/Prefabs/Player.prefab --type PlayerController   # target fileID 확보
 unity-ctx scene set Level.unity --id 832575519 --target <fileID> --field moveSpeed --value 9 --project .
 ```
 

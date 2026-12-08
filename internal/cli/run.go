@@ -188,7 +188,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "ERROR %s does not accept --mode, --scenes, or --prefabs\n", command)
 		return 2
 	}
-	if command != "scan" && command != "impact" && command != "suggest" && command != "patch" && command != "deps" && command != "apply" && !(command == "set" && namespace == "prefab") && (anyFlagVisited(seenFlags, "mode", "scenes", "prefabs") || (seenFlags["project"] && !sceneSetOverride)) {
+	// query/inspect/get take --project to name the scripts of MonoBehaviours.
+	readsScripts := command == "query" || command == "inspect" || command == "get"
+	if command != "scan" && command != "impact" && command != "suggest" && command != "patch" && command != "deps" && command != "apply" && !(command == "set" && namespace == "prefab") && (anyFlagVisited(seenFlags, "mode", "scenes", "prefabs") || (seenFlags["project"] && !sceneSetOverride && !readsScripts)) {
 		_, _ = fmt.Fprintf(stderr, "ERROR %s does not accept --mode, --project, --scenes, or --prefabs\n", command)
 		return 2
 	}
@@ -1029,6 +1031,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			ID:      *fileID,
 			Name:    *name,
 			Type:    *typeName,
+			Project: *project,
 		})
 	case "inspect":
 		result, exitCode = service.Inspect(namespace, file, selectedView, *jsonOutput, app.InspectArgs{
@@ -1037,6 +1040,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			ID:        *fileID,
 			Name:      *name,
 			Component: *component,
+			Project:   *project,
 		})
 	case "get":
 		result, exitCode = service.Get(namespace, file, selectedView, *jsonOutput, app.GetArgs{
@@ -1046,6 +1050,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 			Name:      *name,
 			Component: *component,
 			Field:     *field,
+			Project:   *project,
 		})
 	case "set":
 		setResult, setExitCode := service.Set(namespace, file, selectedView, *jsonOutput, app.SetArgs{

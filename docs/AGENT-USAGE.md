@@ -97,7 +97,15 @@ unity-ctx scene summarize Stage01.unity
 unity-ctx scene query Stage01.unity --name Enemy        # → FOUND id=1234
 unity-ctx scene inspect Stage01.unity --id 1234 --component Rigidbody
 unity-ctx scene get Stage01.unity --id 1234 --component Rigidbody --field mass
+unity-ctx scene query Stage01.unity --type PlayerController   # a script, by name
+unity-ctx scene get Stage01.unity --id 1234 --component PlayerController --field moveSpeed
 ```
+
+Your own scripts are all `MonoBehaviour` in the YAML. Inside a Unity project
+(found from the file, or `--project DIR`), `--type`/`--component` also take a
+script name and reads print `script=Assets/.../PlayerController.cs`.
+`script=UNKNOWN` means the GUID has no `.cs.meta` in the project: do not guess
+which script it is.
 
 ### Modify a field (asset / prefab / scene)
 ```bash

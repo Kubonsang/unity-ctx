@@ -22,9 +22,9 @@ type commandSpec struct {
 
 var commandSpecs = map[string]commandSpec{
 	"summarize":    {"compact overview of a file (object/component counts)", "[--json] [--view]"},
-	"query":        {"find objects by name, fileID, or component type", "--name X | --id N | --type T  [--json]"},
-	"inspect":      {"show a component's fields for an object", "[--id N | --name X] [--component C] [--json]"},
-	"get":          {"read a single field value", "[--id N | --name X] [--component C] --field F [--json]"},
+	"query":        {"find objects by name, fileID, or component type (or script name)", "--name X | --id N | --type T  [--project DIR] [--json]"},
+	"inspect":      {"show a component's fields for an object", "[--id N | --name X] [--component C] [--project DIR] [--json]"},
+	"get":          {"read a single field value", "[--id N | --name X] [--component C] --field F [--project DIR] [--json]"},
 	"refs":         {"PPtr/GUID reference evidence (read-only)", "[--json]"},
 	"validate":     {"fileID graph integrity check (read-only); ERROR exits 1", "[--json]"},
 	"changes":      {"structural diff of a file vs its <file>.bak~ backup", "[--json]"},

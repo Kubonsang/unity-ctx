@@ -393,11 +393,13 @@ func writeCommitted(err error) bool {
 	return errors.As(err, &committedErr) && committedErr.WriteCommitted()
 }
 
-func formatInspectBlock(block parser.Block, view core.View) string {
+// formatInspectBlock renders one block. script is the block's script
+// annotation (see scriptNames.annotation), "" for none.
+func formatInspectBlock(block parser.Block, view core.View, script string) string {
 	keys := document.SortedFieldKeys(block.Fields)
-	base := fmt.Sprintf("OK component=%s fileID=%d fields=%s", block.TypeName, block.FileID, strings.Join(keys, ","))
+	base := fmt.Sprintf("OK component=%s fileID=%d%s fields=%s", block.TypeName, block.FileID, script, strings.Join(keys, ","))
 	if view == core.ViewTiny {
-		return fmt.Sprintf("OK component=%s fileID=%d", block.TypeName, block.FileID)
+		return fmt.Sprintf("OK component=%s fileID=%d%s", block.TypeName, block.FileID, script)
 	}
 	if view == core.ViewDetail {
 		base += " classID=" + strconv.Itoa(block.ClassID)
@@ -545,7 +547,9 @@ func benchPayloadFromResult(result bench.Result) BenchPayload {
 	return payload
 }
 
-func formatFoundBlock(block parser.Block, view core.View) string {
+// formatFoundBlock renders one query match. script is the block's script
+// annotation (see scriptNames.annotation), "" for none.
+func formatFoundBlock(block parser.Block, view core.View, script string) string {
 	var builder strings.Builder
 	builder.WriteString("FOUND fileID=")
 	builder.WriteString(strconv.FormatInt(block.FileID, 10))
@@ -564,6 +568,7 @@ func formatFoundBlock(block parser.Block, view core.View) string {
 		builder.WriteString(" source_guid=")
 		builder.WriteString(document.PrefabInstanceSourceGUID(block))
 	}
+	builder.WriteString(script)
 
 	if view == core.ViewDetail {
 		builder.WriteString(" classID=")
@@ -573,10 +578,13 @@ func formatFoundBlock(block parser.Block, view core.View) string {
 	return builder.String()
 }
 
-func findByType(blocks []parser.Block, typeName string) []parser.Block {
+// findByType returns the blocks that answer to typeName, sorted by fileID:
+// those of that Unity type and, inside a project, the MonoBehaviours of the
+// script by that name (see scriptNames.matches).
+func findByType(blocks []parser.Block, typeName string, scripts *scriptNames) []parser.Block {
 	matches := make([]parser.Block, 0)
 	for _, block := range blocks {
-		if block.TypeName == typeName {
+		if scripts.matches(block, typeName) {
 			matches = append(matches, block)
 		}
 	}
@@ -600,11 +608,11 @@ func formatTypeMatches(typeName string, blocks []parser.Block, view core.View) s
 	return fmt.Sprintf("FOUND type=%s matches=%d fileIDs=%s", typeName, len(blocks), strings.Join(ids, ","))
 }
 
-func findComponentsForObject(blocks []parser.Block, objectID int64, component string) (parser.Block, int) {
+func findComponentsForObject(blocks []parser.Block, objectID int64, component string, scripts *scriptNames) (parser.Block, int) {
 	var found parser.Block
 	count := 0
 	for _, block := range blocks {
-		if block.TypeName != component {
+		if !scripts.matches(block, component) {
 			continue
 		}
 		gameObjectRef, ok := block.Fields["m_GameObject"].(map[string]any)

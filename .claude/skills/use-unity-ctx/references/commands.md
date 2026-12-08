@@ -62,9 +62,17 @@ unity-ctx scene query Stage01.unity --id 12003
 unity-ctx scene query Stage01.unity --name Chair
 unity-ctx scene query Stage01.unity --type GameObject
 unity-ctx prefab query Enemy.prefab --type NavMeshAgent
+unity-ctx scene query Stage01.unity --type PlayerController   # 스크립트 이름 (프로젝트 안)
 ```
 
-Flags: `--id` | `--name` | `--type`
+Flags: `--id` | `--name` | `--type`, 선택 `--project DIR`
+
+`--type`/`--component`는 Unity 타입 또는 스크립트(클래스 이름 `PlayerController`,
+파일 이름 `PlayerController.cs`, 경로 `Assets/Scripts/PlayerController.cs`)와 맞는다.
+프로젝트는 파일에서 위로 `Assets/`+`ProjectSettings/`를 가진 폴더를 찾고, `--project`로 지정할 수도 있다.
+MonoBehaviour 단일 결과에는 `script=<경로>`, `--type` 목록에는 `scripts=<경로,...>`가 붙는다.
+`script=UNKNOWN script_guid=G`: `.cs.meta`를 못 찾음 / `script=MISSING`: `m_Script`가 비어 있음.
+이름이 같은 스크립트가 둘이면 경로로 구분한다.
 
 ### inspect
 
@@ -74,9 +82,10 @@ Flags: `--id` | `--name` | `--type`
 unity-ctx scene inspect Stage01.unity --id 12003 --component BoxCollider
 unity-ctx prefab inspect Enemy.prefab --component NavMeshAgent
 unity-ctx asset inspect EnemyConfig.asset
+unity-ctx prefab inspect Player.prefab --component PlayerController
 ```
 
-Flags: `--id` | `--name` | `--component`
+Flags: `--id` | `--name` | `--component`, 선택 `--project DIR`
 
 ### get
 
@@ -88,7 +97,7 @@ unity-ctx prefab get Enemy.prefab --component NavMeshAgent --field speed
 unity-ctx asset get EnemyConfig.asset --field maxHealth
 ```
 
-Required: `--component`, `--field` (asset은 `--component` 불필요)
+Required: `--component`, `--field` (asset은 `--component` 불필요), 선택 `--project DIR`
 
 ### bench
 

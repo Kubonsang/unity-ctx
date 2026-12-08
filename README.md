@@ -185,12 +185,18 @@ Filter objects by name, fileID, or component type. Use this to resolve a name to
 unity-ctx scene query Stage01.unity --name Table_01
 unity-ctx scene query Stage01.unity --id 1000
 unity-ctx scene query Stage01.unity --type NavMeshAgent
+unity-ctx scene query Stage01.unity --type PlayerController
 ```
 
 Output:
 ```
-FOUND id=1000 name=Table_01 type=GameObject
+FOUND fileID=1000 type=GameObject name="Table_01"
+FOUND type=PlayerController matches=1 fileIDs=4000 scripts=Assets/Scripts/PlayerController.cs
 ```
+
+Inside a Unity project (found from the file, or `--project DIR`), `--type` and
+`inspect`/`get --component` also match your own scripts by name, and reads name
+the script behind each `MonoBehaviour`.
 
 ---
 

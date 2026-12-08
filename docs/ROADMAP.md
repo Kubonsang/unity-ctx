@@ -138,6 +138,21 @@ Status: complete (tag `v0.9.1`).
 - CLI-only human-authority writes; MCP remains read-only/proposal-only
 - lifecycle tests covering technical-error approval refusal and verified apply
 
+## Unreleased — Everyday editing
+
+Status: on branch, not yet tagged.
+
+- `get`/`set` field paths: list indices (`items.1.price`), inline members
+  (`m_LocalPosition.x`), multi-line scalars read and rewritten whole
+- `scene set` for plain scene component fields; `--as` and Unity float/bool
+  inference; a pre-write re-parse refuses a rewrite that touched anything else
+- prefab-instance overrides: `scene set --id INSTANCE --target N --project DIR`
+  updates or adds `m_Modifications` entries, checked against the source prefab;
+  prefab instances are visible to `summarize`/`query`/`inspect`
+- script names: `query --type`/`--component` match `MonoBehaviour`s by script,
+  and reads print `script=<path>` (project found from the file or `--project`)
+- backups named `<file>.bak~` so Unity does not import them
+
 ## v1.0 — Agent Harness Release
 
 - batch / transaction patch (multi-op atomic apply)
