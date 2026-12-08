@@ -4,3 +4,6 @@
 
 # Unity fixtures are test inputs compared byte for byte: never convert them.
 testdata/** -text
+
+# The Unity sandbox and its ground truth are hashed byte for byte: never convert.
+ctx-sandbox/** -text

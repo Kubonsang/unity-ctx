@@ -1,0 +1,17 @@
+# Unity-local state
+/Library/
+/Temp/
+/Logs/
+/UserSettings/
+/obj/
+/MemoryCaptures/
+*.csproj
+*.sln
+*.slnx
+
+# unity-ctx round-trip copies: rebuilt by every run
+/Assets/_RoundTrip/
+/Assets/_RoundTrip.meta
+
+# Raw Editor logs stay local; only sanitized excerpts are committed
+/GroundTruth/_run/logs/
