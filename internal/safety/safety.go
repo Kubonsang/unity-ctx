@@ -5,6 +5,7 @@ package safety
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	fgcheck "github.com/Kubonsang/unity-fileid-graph/pkg/check"
@@ -74,10 +75,72 @@ func (r Report) Lines(phase Phase) []string {
 	}
 	errors, warnings := r.counts()
 	lines := []string{fmt.Sprintf("CHECK phase=%s status=%s errors=%d warnings=%d", phase, r.Status, errors, warnings)}
+	return append(lines, r.FindingLines()...)
+}
+
+// maxGroupedWarnIDs caps the file_ids listed on one collapsed WARN line.
+// Collapsed ERROR lines always list every fileID: an error is never elided.
+const maxGroupedWarnIDs = 10
+
+var fileIDDetail = regexp.MustCompile(`(?:^| )file_id=(-?\d+)`)
+
+// FindingLines renders one "SEVERITY code=... detail" line per finding, except
+// that findings differing only in file_id collapse into one line:
+//
+//	WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,3,... message="..."
+//
+// A stock Unity scene has a Camera, Light, render settings, PrefabInstances...
+// that the kernel does not model, each reported as UNKNOWN_CLASS_ID; listed
+// one per line per phase they flooded every write's output with hundreds of
+// identical lines. Order follows each group's first occurrence. Structured
+// consumers still get every finding individually via the JSON payload.
+func (r Report) FindingLines() []string {
+	type group struct {
+		severity, code, rest string
+		ids                  []string
+		single               string
+	}
+	var groups []*group
+	byKey := map[string]*group{}
 	for _, f := range r.Findings {
 		line := fmt.Sprintf("%s code=%s", f.Severity, f.Code)
 		if f.Detail != "" {
 			line += " " + f.Detail
+		}
+		match := fileIDDetail.FindStringSubmatchIndex(f.Detail)
+		if match == nil {
+			groups = append(groups, &group{single: line})
+			continue
+		}
+		rest := strings.TrimSpace(f.Detail[:match[0]] + f.Detail[match[1]:])
+		key := f.Severity + "\x00" + f.Code + "\x00" + rest
+		g, ok := byKey[key]
+		if !ok {
+			g = &group{severity: f.Severity, code: f.Code, rest: rest, single: line}
+			byKey[key] = g
+			groups = append(groups, g)
+		}
+		g.ids = append(g.ids, f.Detail[match[2]:match[3]])
+	}
+
+	lines := make([]string, 0, len(groups))
+	for _, g := range groups {
+		if len(g.ids) <= 1 {
+			lines = append(lines, g.single)
+			continue
+		}
+		ids := g.ids
+		more := 0
+		if g.severity != StatusError && len(ids) > maxGroupedWarnIDs {
+			more = len(ids) - maxGroupedWarnIDs
+			ids = ids[:maxGroupedWarnIDs]
+		}
+		line := fmt.Sprintf("%s code=%s count=%d file_ids=%s", g.severity, g.code, len(g.ids), strings.Join(ids, ","))
+		if more > 0 {
+			line += fmt.Sprintf(" more=%d", more)
+		}
+		if g.rest != "" {
+			line += " " + g.rest
 		}
 		lines = append(lines, line)
 	}

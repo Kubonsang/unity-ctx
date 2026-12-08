@@ -81,6 +81,15 @@ Every write command (`asset set`, `prefab set`, `scene reposition`, `scene apply
 - target by fileID, not name
 - `pre_check` before mutation, `temp_check` before commit, `final_check` after commit
 - graph-check `ERROR` blocks the write; `WARN` is surfaced but does not block
+- finding lines (`ERROR code=...` / `WARN code=...`) that differ only in
+  `file_id` are collapsed into one line:
+  `WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,3,... [more=N] message="..."`.
+  A collapsed `WARN` lists at most 10 fileIDs (`more=` counts the rest); a
+  collapsed `ERROR` always lists every fileID. A single finding keeps its
+  `file_id=` form. `--json` payloads still carry every finding individually.
+  (A stock Unity scene has many blocks the kernel does not model — Camera,
+  Light, render settings, PrefabInstance, SceneRoots — each one
+  `UNKNOWN_CLASS_ID`.)
 - backup path printed for every committed write
 - ambiguous or unresolvable input returns `NEED_*`/`BLOCKED`/`UNKNOWN`, never a guess
 
@@ -1005,7 +1014,13 @@ WARN code=UNKNOWN_CLASS_ID file_id=4000 message="graph build skipped unsupported
 
 ERROR validate file=Stage01.unity blocks=3 gameobjects=1 components=1 transforms=1 errors=1 warnings=0
 ERROR code=DUPLICATE_FILE_ID file_id=1000 duplicates=2
+
+WARN validate file=SampleScene.unity blocks=16 gameobjects=2 components=5 transforms=3 errors=0 warnings=9
+WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,3,4,330585544,330585545,410087040,832575519,9223372036854775807 message="graph build skipped unsupported class id"
 ```
+
+Findings that differ only in `file_id` collapse into one line (see
+[Write Command Policy](#write-command-policy)).
 
 `--json` adds a `validate` payload with the counts plus `findings[]`
 (`severity`, `code`, `detail?`).

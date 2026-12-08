@@ -1106,13 +1106,7 @@ func (s *Service) Validate(namespace, path string, view core.View, jsonOut bool)
 		"%s validate file=%s blocks=%d gameobjects=%d components=%d transforms=%d errors=%d warnings=%d",
 		report.Status, path, report.Blocks, report.GameObjects, report.Components, report.Transforms, errors, warnings,
 	)}
-	for _, f := range report.Findings {
-		line := fmt.Sprintf("%s code=%s", f.Severity, f.Code)
-		if f.Detail != "" {
-			line += " " + f.Detail
-		}
-		lines = append(lines, line)
-	}
+	lines = append(lines, report.FindingLines()...)
 
 	result.Status = report.Status
 	result.Body = strings.Join(lines, "\n")

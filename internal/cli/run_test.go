@@ -4037,6 +4037,36 @@ func TestValidateWarnsButExitsZero(t *testing.T) {
 	}
 }
 
+// A stock Unity scene (camera, light, render/lightmap/navmesh settings, a
+// PrefabInstance, SceneRoots) holds many blocks the kernel does not model. Each
+// is an UNKNOWN_CLASS_ID warning; they must collapse to one line so a write's
+// output does not grow by one line per unmodelled block per phase.
+func TestValidateCollapsesRepeatedWarningsOnUnity6Scene(t *testing.T) {
+	result := runCLI(t, "scene", "validate", "testdata/scenes/unity6_sample_scene.unity")
+	if result.exitCode != 0 {
+		t.Fatalf("WARN must exit 0, got %d stderr=%q", result.exitCode, result.stderr)
+	}
+	want := "WARN validate file=testdata/scenes/unity6_sample_scene.unity blocks=16 gameobjects=2 components=5 transforms=3 errors=0 warnings=9\n" +
+		"WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,3,4,330585544,330585545,410087040,832575519,9223372036854775807 message=\"graph build skipped unsupported class id\"\n"
+	if result.stdout != want {
+		t.Fatalf("stdout mismatch:\ngot  %q\nwant %q", result.stdout, want)
+	}
+}
+
+func TestRepositionDryRunCollapsesRepeatedWarnings(t *testing.T) {
+	result := runCLI(t, "scene", "reposition", "testdata/scenes/unity6_sample_scene.unity", "--id", "330585546", "--position", "0,2,-10")
+	if result.exitCode != 0 {
+		t.Fatalf("exit code mismatch: got %d stderr=%q", result.exitCode, result.stderr)
+	}
+	grouped := "WARN code=UNKNOWN_CLASS_ID count=9 file_ids=1,2,3,4,330585544,330585545,410087040,832575519,9223372036854775807 message=\"graph build skipped unsupported class id\""
+	want := "DRY_RUN id=330585546 field=m_LocalPosition old=0,1,-10 new=0,2,-10 changed=1 pre_check=WARN temp_check=WARN\n" +
+		"CHECK phase=pre_check status=WARN errors=0 warnings=9\n" + grouped + "\n" +
+		"CHECK phase=temp_check status=WARN errors=0 warnings=9\n" + grouped + "\n"
+	if result.stdout != want {
+		t.Fatalf("stdout mismatch:\ngot  %q\nwant %q", result.stdout, want)
+	}
+}
+
 func TestValidateErrorsAndExitsOneOnBrokenGraph(t *testing.T) {
 	result := runCLI(t, "scene", "validate", "testdata/broken/duplicate_fileid.unity")
 	if result.exitCode != 1 {

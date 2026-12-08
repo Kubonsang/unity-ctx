@@ -171,3 +171,46 @@ func TestExtractRefsErrorsOnUnparseableInput(t *testing.T) {
 		t.Fatal("expected parse error")
 	}
 }
+
+func TestFindingLinesCollapsesFindingsDifferingOnlyByFileID(t *testing.T) {
+	report := Report{Status: StatusError}
+	for i := 1; i <= 12; i++ {
+		report.Findings = append(report.Findings, Finding{
+			Severity: StatusWarn,
+			Code:     "UNKNOWN_CLASS_ID",
+			Detail:   `file_id=` + strings.Repeat("1", i) + ` message="graph build skipped unsupported class id"`,
+		})
+	}
+	report.Findings = append(report.Findings,
+		Finding{Severity: StatusError, Code: "DUPLICATE_FILE_ID", Detail: "file_id=5 duplicates=2"},
+		Finding{Severity: StatusError, Code: "MISSING_COMPONENT_BLOCK", Detail: "go=1 component_id=2 reason=missing"},
+		Finding{Severity: StatusError, Code: "DUPLICATE_FILE_ID", Detail: "file_id=7 duplicates=2"},
+		Finding{Severity: StatusWarn, Code: "SUSPICIOUS", Detail: "file_id=9 reason=lonely"},
+	)
+
+	got := report.FindingLines()
+	want := []string{
+		`WARN code=UNKNOWN_CLASS_ID count=12 file_ids=1,11,111,1111,11111,111111,1111111,11111111,111111111,1111111111 more=2 message="graph build skipped unsupported class id"`,
+		"ERROR code=DUPLICATE_FILE_ID count=2 file_ids=5,7 duplicates=2",
+		"ERROR code=MISSING_COMPONENT_BLOCK go=1 component_id=2 reason=missing",
+		"WARN code=SUSPICIOUS file_id=9 reason=lonely",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("FindingLines mismatch:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestFindingLinesNeverElidesErrorFileIDs(t *testing.T) {
+	report := Report{Status: StatusError}
+	var ids []string
+	for i := 1; i <= 15; i++ {
+		id := strings.Repeat("2", i)
+		ids = append(ids, id)
+		report.Findings = append(report.Findings, Finding{Severity: StatusError, Code: "DUPLICATE_FILE_ID", Detail: "file_id=" + id + " duplicates=2"})
+	}
+	got := report.FindingLines()
+	want := "ERROR code=DUPLICATE_FILE_ID count=15 file_ids=" + strings.Join(ids, ",") + " duplicates=2"
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("FindingLines mismatch:\ngot  %q\nwant %q", got, want)
+	}
+}
