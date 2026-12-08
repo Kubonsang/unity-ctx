@@ -1,0 +1,6 @@
+# Check out text with LF on every OS, so gofmt and byte-exact golden tests
+# agree on Windows too (Git for Windows converts to CRLF by default).
+* text=auto eol=lf
+
+# Unity fixtures are test inputs compared byte for byte: never convert them.
+testdata/** -text

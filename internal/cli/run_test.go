@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -4163,6 +4164,9 @@ func buildCLI(t *testing.T) string {
 		}
 		cliBuildDir = dir
 		binary := filepath.Join(dir, "unity-ctx")
+		if runtime.GOOS == "windows" {
+			binary += ".exe" // Windows runs only files with an executable extension
+		}
 		cmd := exec.Command("go", "build", "-o", binary, "./cmd/unity-ctx")
 		cmd.Dir = repoRoot(t)
 

@@ -9,8 +9,32 @@ permissions:
   contents: write
 
 jobs:
+  # Nothing is published unless the suite passes on both OSes a binary ships for
+  # (the darwin builds share the unix code paths tested on Linux).
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
+
   release:
     name: build and publish binaries
+    needs: test
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -21,6 +45,8 @@ jobs:
             goarch: amd64
           - goos: darwin
             goarch: arm64
+          - goos: windows
+            goarch: amd64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,6 +63,7 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           out="unity-ctx-${GOOS}-${GOARCH}"
+          if [ "${GOOS}" = "windows" ]; then out="${out}.exe"; fi
           ver="${GITHUB_REF_NAME:-dev}"
           go build -ldflags "-s -w -X github.com/Kubonsang/unity-ctx/internal/version.Version=${ver}" -o "${out}" ./cmd/unity-ctx
           echo "ARTIFACT=${out}" >> "$GITHUB_ENV"
